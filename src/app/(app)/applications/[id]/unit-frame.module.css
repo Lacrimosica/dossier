@@ -57,23 +57,47 @@
   transition: opacity 0.2s;
 }
 
-/* Just above the highlight, overlapping it a little so the pointer can reach it. */
+/* Popovers in the top layer, placed by OnTop (unit-frame.tsx) just above
+   the highlight, overlapping it a little so the pointer can reach it. The
+   insets clear the popover's default centring. Where popovers aren't
+   supported they stay in the page, above the unit. */
 .toolbar,
 .status {
   position: absolute;
+  inset: auto;
   bottom: calc(100% + var(--u) * 4 - 2px);
   inset-inline-end: 4px;
   z-index: 5;
+  overflow: visible;
   direction: ltr;
+}
+
+.toolbar:popover-open,
+.status:popover-open {
+  position: fixed;
+  bottom: auto;
+  inset-inline-end: auto;
 }
 
 /* Hidden with opacity, not display: a hidden button can't take focus, so
    Tab from the unit would drop focus on the page instead of reaching Edit
-   (E11-3). */
+   (E11-3). OnTop opens it as soon as the unit takes focus. */
 .toolbar {
   display: flex;
   opacity: 0;
   pointer-events: none;
+}
+
+/* Alone, so a browser that doesn't know :popover-open drops only this rule. */
+.toolbar[popover]:not(:popover-open) {
+  display: none;
+}
+
+/* Open means shown: OnTop opens it only while the unit is pointed at or
+   focused, since :hover above doesn't reach into the top layer. */
+.toolbar:popover-open {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .frame:hover:not(:has(.frame:hover)) > .toolbar,
@@ -91,11 +115,17 @@
 }
 
 /* App UI, in pixels: a paged preview shrinks the page from the paper's size
-   (--preview-scale, document.module.css), so zoom undoes that here. */
+   (--preview-scale, document.module.css), so zoom undoes that here. An open
+   toolbar is in the top layer, out of the shrunk page, and needs none. */
 .toolbar,
 .status,
 .check {
   zoom: calc(1 / var(--preview-scale, 1));
+}
+
+.toolbar:popover-open,
+.status:popover-open {
+  zoom: 1;
 }
 
 /* The editor can't use zoom: Chrome on macOS crashes the tab when a text box

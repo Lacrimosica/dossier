@@ -1,7 +1,7 @@
 "use client";
 
 import { Popover } from "radix-ui";
-import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 
 import { Button } from "@/components/ui/button";
 import type { Unit } from "@/lib/application-data";
@@ -99,12 +99,18 @@ export function UnitFrame({
       {editing && <UnitEditor unit={unit} skills={skills} saving={saving} onCancel={onCancel} onSave={onSave} />}
       {flagged && <CheckThis facts={unit.unverified!} />}
       {busy ? (
-        <span className={cn(styles.status, "rounded-[6px] border border-line-popover bg-card px-2 py-1 font-sans text-[11.5px] leading-[1.2] text-muted")}>
+        <OnTop
+          as="span"
+          frame={frame}
+          always
+          className={cn(styles.status, "rounded-[6px] border border-line-popover bg-card px-2 py-1 font-sans text-[11.5px] leading-[1.2] text-muted")}
+        >
           Rewriting…
-        </span>
+        </OnTop>
       ) : (
         !editing && (
-          <div
+          <OnTop
+            frame={frame}
             className={cn(
               styles.toolbar,
               "gap-0.5 rounded-control bg-inverse p-[3px] font-sans text-xs leading-[1.2] font-medium whitespace-nowrap shadow-toolbar",
@@ -133,7 +139,7 @@ export function UnitFrame({
                 To profile
               </button>
             )}
-          </div>
+          </OnTop>
         )
       )}
     </div>
@@ -158,11 +164,13 @@ export function GroupFrame({
   onAskAi?: () => void;
   children: ReactNode;
 }) {
+  const frame = useRef<HTMLDivElement>(null);
   return (
-    <div className={cn(className, styles.frame, asked && styles.asked)} role="group" aria-label={label} tabIndex={0}>
+    <div ref={frame} className={cn(className, styles.frame, asked && styles.asked)} role="group" aria-label={label} tabIndex={0}>
       <div className={styles.content}>{children}</div>
       {onAskAi && (
-        <div
+        <OnTop
+          frame={frame}
           className={cn(
             styles.toolbar,
             "gap-0.5 rounded-control bg-inverse p-[3px] font-sans text-xs leading-[1.2] font-medium whitespace-nowrap shadow-toolbar",
@@ -171,9 +179,159 @@ export function GroupFrame({
           <button type="button" className={toolButton} onClick={onAskAi}>
             Ask AI about all roles
           </button>
-        </div>
+        </OnTop>
       )}
     </div>
+  );
+}
+
+/** Room kept between a toolbar and the edge of the visible preview, in pixels. */
+const EDGE = 6;
+
+/** The nearest ancestor that scrolls, whose box is the part of the preview on screen. */
+function scrollerOf(element: HTMLElement): HTMLElement | null {
+  for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+    if (/auto|scroll/.test(getComputedStyle(parent).overflowY)) return parent;
+  }
+  return null;
+}
+
+/**
+ * Puts a unit's toolbar (or its "Rewriting…" note) where it can always be
+ * seen and reached: above the unit, below it when there's no room above, and
+ * kept inside the visible part of the preview.
+ */
+function place(frame: HTMLElement, layer: HTMLElement) {
+  const box = frame.getBoundingClientRect();
+  const scroller = scrollerOf(frame)?.getBoundingClientRect();
+  const top = Math.max(scroller?.top ?? 0, 0) + EDGE;
+  const bottom = Math.min(scroller?.bottom ?? innerHeight, innerHeight) - EDGE;
+  const left = Math.max(scroller?.left ?? 0, 0) + EDGE;
+  const right = Math.min(scroller?.right ?? innerWidth, innerWidth) - EDGE;
+  const { offsetWidth: width, offsetHeight: height } = layer;
+
+  // Out of sight, e.g. scrolled away while it's being rewritten: it hides
+  // rather than sticking to the edge of the preview.
+  layer.style.visibility = box.bottom < top || box.top > bottom ? "hidden" : "";
+
+  // A couple of pixels over the highlight, so the pointer can move onto it
+  // without leaving the unit.
+  const above = box.top - height - 2;
+  const below = box.bottom + 2;
+  let y = above;
+  if (above < top) y = box.top >= top && below + height <= bottom ? below : top;
+  y = Math.min(Math.max(y, top), bottom - height);
+
+  const rtl = getComputedStyle(frame).direction === "rtl";
+  let x = rtl ? box.left + 4 : box.right - width - 4;
+  x = Math.max(Math.min(x, right - width), left);
+
+  layer.style.top = `${y}px`;
+  layer.style.left = `${x}px`;
+}
+
+/**
+ * A unit's toolbar, shown in the browser's top layer (a manual popover). In
+ * the page it would sit in the paged preview's columns, where a unit at the
+ * top of a sheet had its toolbar cut across the page break, painted over by
+ * the next page or clipped by the canvas, out of reach. It stays the frame's
+ * child in the DOM, so pointer events on it still reach the frame, Tab goes from
+ * the unit to Edit (E11-3). It's open, and so shown, while the unit is
+ * pointed at or has keyboard focus, and kept in place as the preview scrolls.
+ */
+function OnTop({
+  frame,
+  always = false,
+  as: Tag = "div",
+  className,
+  children,
+}: {
+  frame: RefObject<HTMLDivElement | null>;
+  /** Shown for as long as it's there, e.g. "Rewriting…". */
+  always?: boolean;
+  as?: "div" | "span";
+  className: string;
+  children: ReactNode;
+}) {
+  const layer = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const host = frame.current;
+    const element = layer.current;
+    // Browsers without popovers, and jsdom, keep it in the page as before.
+    if (!host || !element || typeof element.showPopover !== "function") return;
+    element.popover = "manual";
+
+    const isOpen = () => element.matches(":popover-open");
+    const reposition = () => isOpen() && place(host, element);
+    const resizes = new ResizeObserver(reposition);
+    const open = () => {
+      if (isOpen()) return;
+      element.showPopover();
+      place(host, element);
+      addEventListener("scroll", reposition, { capture: true, passive: true });
+      addEventListener("resize", reposition);
+      resizes.observe(host);
+    };
+    const close = () => {
+      if (always || !isOpen()) return;
+      element.hidePopover();
+      removeEventListener("scroll", reposition, { capture: true });
+      removeEventListener("resize", reposition);
+      resizes.disconnect();
+    };
+    // Shown while the pointer is on this unit and not on one inside it (an
+    // employer's roles in its frame), or while it has keyboard focus, as the
+    // :hover and :focus-visible rules in unit-frame.module.css do in the
+    // page. Those can't do it here: in the top layer, pointing at the toolbar
+    // doesn't count as hovering the unit, so it went away on the way to it.
+    const frameClass = `.${CSS.escape(styles.frame)}`;
+    const mine = (node: EventTarget | null) => node instanceof Element && node.closest(frameClass) === host;
+    let pointedAt = false;
+    const update = () => {
+      const focused = document.activeElement;
+      const keyboard = focused && mine(focused) && focused.matches(":focus-visible");
+      if (pointedAt || keyboard) open();
+      else close();
+    };
+    const pointerMoved = (event: PointerEvent) => {
+      pointedAt = mine(event.target);
+      update();
+    };
+    const pointerLeft = () => {
+      pointedAt = false;
+      update();
+    };
+    // After focus has settled. Focus leaving the unit closes it even under
+    // the pointer, e.g. into a dialog opened from the toolbar, which it would
+    // otherwise sit on top of until the pointer moved.
+    const focusMoved = (event: FocusEvent) => {
+      if (event.type === "focusout" && !host.contains(event.relatedTarget as Node | null)) pointedAt = false;
+      requestAnimationFrame(update);
+    };
+
+    if (always) open();
+    host.addEventListener("pointermove", pointerMoved);
+    host.addEventListener("pointerleave", pointerLeft);
+    host.addEventListener("focusin", focusMoved);
+    host.addEventListener("focusout", focusMoved);
+    return () => {
+      host.removeEventListener("pointermove", pointerMoved);
+      host.removeEventListener("pointerleave", pointerLeft);
+      host.removeEventListener("focusin", focusMoved);
+      host.removeEventListener("focusout", focusMoved);
+      removeEventListener("scroll", reposition, { capture: true });
+      removeEventListener("resize", reposition);
+      resizes.disconnect();
+      if (isOpen()) element.hidePopover();
+      element.removeAttribute("popover");
+    };
+  }, [frame, always]);
+
+  return (
+    <Tag ref={layer as never} className={className}>
+      {children}
+    </Tag>
   );
 }
 
