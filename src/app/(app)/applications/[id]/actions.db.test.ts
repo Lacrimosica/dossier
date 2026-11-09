@@ -453,6 +453,36 @@ describe("undoMessage (E8-6)", () => {
     expect((await units())[1]).toEqual(resume[1]);
   });
 
+  it("puts a place back, following the profile again", async () => {
+    await prisma().document.update({
+      where: { applicationId_kind: { applicationId: "app-1", kind: "RESUME" } },
+      data: { units: [resume[0], { ...resume[1], place: "Milano" }] },
+    });
+    const placeEdit = [{ document: "RESUME", unitId: "experience:e1", text: resume[1].text, previousText: resume[1].text, place: "Milano", previousPlace: "" }];
+    await prisma().chatMessage.create({ data: { id: "m3", applicationId: "app-1", role: "AI", text: "Done.", edits: placeEdit } });
+    expect(await undoMessage({ id: "app-1", messageId: "m3" })).toMatchObject({ ok: true });
+    expect((await units())[1]).toEqual(resume[1]);
+  });
+
+  it("switches the documents' language back", async () => {
+    await prisma().application.update({ where: { id: "app-1" }, data: { language: "Italian" } });
+    await prisma().chatMessage.update({ where: { id: "m1" }, data: { previousLanguage: "English" } });
+    expect(await undoMessage({ id: "app-1", messageId: "m1" })).toMatchObject({ ok: true });
+    expect(await prisma().application.findUniqueOrThrow({ where: { id: "app-1" } })).toMatchObject({ language: "English" });
+  });
+
+  it("drops a group heading put back to the profile's name", async () => {
+    await prisma().document.update({
+      where: { applicationId_kind: { applicationId: "app-1", kind: "RESUME" } },
+      data: { units: [...resume, { id: "group:g1", label: "Tech heading", text: "Tecnologia" }] },
+    });
+    await prisma().entryGroup.create({ data: { id: "g1", section: "EXPERIENCE", name: "Tech" } });
+    const headingEdit = [{ document: "RESUME", unitId: "group:g1", text: "Tecnologia", previousText: "Tech" }];
+    await prisma().chatMessage.create({ data: { id: "m3", applicationId: "app-1", role: "AI", text: "Done.", edits: headingEdit } });
+    expect(await undoMessage({ id: "app-1", messageId: "m3" })).toMatchObject({ ok: true });
+    expect(await units()).toEqual(resume);
+  });
+
   it("never overwrites a title changed since", async () => {
     await prisma().document.update({
       where: { applicationId_kind: { applicationId: "app-1", kind: "RESUME" } },

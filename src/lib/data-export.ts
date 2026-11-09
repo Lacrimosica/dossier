@@ -246,6 +246,8 @@ const chatMessage = z.object({
   edits: z.unknown().nullable(),
   undone: z.boolean(),
   previousTone: z.enum(Tone).nullable(),
+  /** Since the chat could switch the documents' language; older files have none. */
+  previousLanguage: text.nullable().default(null),
   writtenWith: text.nullable(),
   /** Since the profile backprop; older files have none. */
   declined: z.boolean().default(false),

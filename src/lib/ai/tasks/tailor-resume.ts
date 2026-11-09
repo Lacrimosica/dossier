@@ -5,7 +5,7 @@ import { publicationLabel } from "@/lib/citation";
 import { documentLabels, ENGLISH_LABELS, languagesLine, type DocumentLabels } from "@/lib/document-labels";
 import { resumeCourses, resumePublications, sameName, type ProfileData } from "@/lib/profile";
 import type { RoleLocations } from "@/lib/settings";
-import { educationUnitLabel, projectUnitLabel, roleUnitLabel } from "@/lib/unit-text";
+import { educationUnitLabel, GROUP_UNIT_PREFIX, groupUnitLabel, projectUnitLabel, roleUnitLabel } from "@/lib/unit-text";
 
 import { claimSources, guardUnits } from "../fact-guard";
 import type { AIProvider } from "../provider";
@@ -29,7 +29,7 @@ import {
   type TaskResult,
 } from "./prompt-parts";
 
-export const TAILOR_RESUME_VERSION = "tailor-resume@14";
+export const TAILOR_RESUME_VERSION = "tailor-resume@15";
 
 const answerSchema = z.object({
   /** The line under the name, for this job (.scratch/tailored-headline). */
@@ -38,6 +38,8 @@ const answerSchema = z.object({
   roles: z.array(z.object({ id: z.string(), bullets: z.array(z.string()) })),
   /** The profile's experience groups by id, the one closest to this job first (.scratch/experience-groups). */
   groupOrder: z.array(z.string()),
+  /** Each experience group's heading in the resume's language, by id: a translation, or the profile's name. */
+  groupNames: z.array(z.object({ id: z.string(), name: z.string() })).default([]),
   projects: z.array(z.object({ id: z.string(), bullets: z.array(z.string()) })),
   /** The profile's skills, most relevant first; leave out ones that don't help. */
   skills: z.array(z.string()),
@@ -56,6 +58,7 @@ const INSTRUCTIONS = `You tailor a candidate's resume to one job, as JSON.
 - Roles with the same company are a promotion, printed under the company once. Put most of the company's bullets on its latest role, or the one closest to this job; an earlier role there may get one bullet or none, its title and dates showing the progression. A role with no points in the profile keeps none.
 - A role with careerBreak is a career break, not a job: keep it, with its own points shortened to one or two, and never present it as work, as more than it was, or as a gap to apologise for.
 - groupOrder: when the profile's experience has groups (each role's "group"), every group's id from experienceGroups, the group closest to this job first; each group is a heading of its own on the resume. Never move a role to another group. An empty list when there are none.
+- groupNames: every experience group by id with its heading as this resume shows it: the group's name translated into the language the resume is written in, or the name unchanged when it's in that language already. Keep its meaning; only the language changes. An empty list when there are none.
 - projects: every project from the profile, by id, with 1–3 bullets each, written like the roles' bullets: what was built and what it shows that this job cares about.
 - skills: the candidate's own skills, most relevant to this job first. Copy their names exactly; you may leave out ones that don't help.
 - Read the posting for what the job does day to day and what it values, and let that decide what leads. Requirements marked "gap" are what the candidate doesn't have: never write them into the resume, not even in other words. When the posting names a skill the candidate has under another spelling ("PostgreSQL" for "Postgres"), use the posting's in bullets and the summary.
@@ -166,7 +169,12 @@ export async function tailorResume(
  */
 export function resumeUnits(
   profile: ProfileData,
-  answer: Omit<z.infer<typeof answerSchema>, "headline" | "interests" | "groupOrder"> & { headline?: string; interests?: string[]; groupOrder?: string[] },
+  answer: Omit<z.infer<typeof answerSchema>, "headline" | "interests" | "groupOrder" | "groupNames"> & {
+    headline?: string;
+    interests?: string[];
+    groupOrder?: string[];
+    groupNames?: { id: string; name: string }[];
+  },
   labels: DocumentLabels = ENGLISH_LABELS): Unit[] {
   const roles = new Map(answer.roles.map((role) => [role.id, role.bullets]));
   const projects = new Map(answer.projects.map((project) => [project.id, project.bullets]));
@@ -208,6 +216,12 @@ export function resumeUnits(
       text: languagesLine(profile.languages, labels),
     },
     { id: "interests", label: "Interests", text: interests.join(" · ") },
+    // A group's own heading only when it differs from the profile's, so a resume in the profile's
+    // language follows the group's name when it's renamed.
+    ...profile.experienceGroups.flatMap((group) => {
+      const name = answer.groupNames?.find((entry) => entry.id === group.id)?.name.trim();
+      return name && name !== group.name.trim() ? [{ id: `${GROUP_UNIT_PREFIX}${group.id}`, label: groupUnitLabel(group), text: name }] : [];
+    }),
   ];
   return unitsSchema.parse(units);
 }

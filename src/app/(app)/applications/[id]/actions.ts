@@ -30,7 +30,21 @@ import { loadProfile } from "@/lib/profile-data";
 import { findOrCreateSkill } from "@/lib/profile-entries";
 import { loadSettings } from "@/lib/settings-data";
 import { similarBullet } from "@/lib/similar-bullet";
-import { bulletLines, cleanSkills, cleanUnitText, isBulletUnit, isPublicationUnit, sameSkills, targetName, unitName, unitSkills, unitTitle } from "@/lib/unit-text";
+import {
+  bulletLines,
+  cleanSkills,
+  cleanUnitText,
+  GROUP_UNIT_PREFIX,
+  isBulletUnit,
+  isGroupUnit,
+  isPublicationUnit,
+  sameSkills,
+  targetName,
+  unitName,
+  unitPlace,
+  unitSkills,
+  unitTitle,
+} from "@/lib/unit-text";
 
 const GONE = "That application no longer exists.";
 const PART_GONE = "That part of the document no longer exists. Reload the page to see what's there now.";
@@ -319,7 +333,8 @@ export const undoMessage = action(z.object({ id: z.string().min(1), messageId: z
       const same =
         unit?.text === edit.text &&
         (!edit.skills || sameSkills(unitSkills(unit, profile) ?? [], edit.skills)) &&
-        (edit.title === undefined || unitTitle(unit, profile) === edit.title);
+        (edit.title === undefined || unitTitle(unit, profile) === edit.title) &&
+        (edit.place === undefined || unitPlace(unit, profile) === edit.place);
       return same ? [] : [`the ${unitName(unit ?? { id: edit.unitId, label: "" })}`];
     });
     if (changed.length > 0) {
@@ -338,8 +353,19 @@ export const undoMessage = action(z.object({ id: z.string().min(1), messageId: z
         delete unit.title;
         if (unitTitle(unit, profile) !== edit.previousTitle) unit.title = edit.previousTitle;
       }
+      if (edit.previousPlace !== undefined) {
+        delete unit.place;
+        if (unitPlace(unit, profile) !== edit.previousPlace) unit.place = edit.previousPlace;
+      }
+      // A group heading back to the profile's name is the profile's again, so a rename shows.
+      const group = isGroupUnit(unit.id) && profile.experienceGroups.find((entry) => `${GROUP_UNIT_PREFIX}${entry.id}` === unit.id);
+      if (group && unit.text === group.name.trim()) {
+        const units = documents[edit.document]!;
+        units.splice(units.indexOf(unit), 1);
+      }
     }
     if (message.previousTone) await tx.application.update({ where: { id }, data: { tone: message.previousTone } });
+    if (message.previousLanguage !== null) await tx.application.update({ where: { id }, data: { language: message.previousLanguage } });
     // Only once, even when two clicks race.
     const { count } = await tx.chatMessage.updateMany({ where: { id: messageId, undone: false }, data: { undone: true } });
     if (count === 0) throw new ActionError("That's already undone.");

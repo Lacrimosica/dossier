@@ -4,7 +4,7 @@ import { ageLabel, ENGLISH_LABELS, languagesLine, type DocumentLabels } from "@/
 import { publicationHref, publicationLink } from "@/lib/citation";
 import { companyGroups, companySpan } from "@/lib/companies";
 import { ageOn, formatBirthDate, formatDateRange, formatDuration, formatPeriod, resumeCourses, resumePublications, type Basics, type ProfileData } from "@/lib/profile";
-import { cleanSkills } from "@/lib/unit-text";
+import { cleanSkills, GROUP_UNIT_PREFIX } from "@/lib/unit-text";
 
 // What a resume shows, worked out from the profile (the base resume) or from
 // a tailored document's units, so the renderer only has to lay it out.
@@ -173,15 +173,16 @@ export function resumeContent(
   type Role = ProfileData["experience"][number];
   const namesOf = (skillIds: string[]) => skillIds.flatMap((id) => skillNames.get(id) ?? []);
   /** A role and what the resume says about it: its bullets, and its skills and title when a tailored resume has its own. */
-  type RoleText = { entry: Role; text: string; skills?: string[]; title?: string };
+  type RoleText = { entry: Role; text: string; skills?: string[]; title?: string; place?: string };
   const companies = (roles: RoleText[]): ExperienceSection["companies"] =>
     // A career break has no company or place, whatever was typed before it was marked one.
     companyGroups(
-      roles.map(({ entry, text, skills, title }) => ({
+      roles.map(({ entry, text, skills, title, place }) => ({
         ...entry,
-        ...(entry.careerBreak ? { company: "", location: "" } : {}),
-        // A title written for this resume, such as one translated from the chat.
+        // A title and place written for this resume, such as ones translated from the chat.
         ...(title?.trim() ? { role: title } : {}),
+        ...(place?.trim() ? { location: place } : {}),
+        ...(entry.careerBreak ? { company: "", location: "" } : {}),
         text,
         skills: skills ?? namesOf(entry.skillIds),
       })),
@@ -219,8 +220,10 @@ export function resumeContent(
       // An unnamed group gets the section's heading. Roles left out of the
       // groups aren't more of the same, so they're "Other experience", not
       // "Experience" next to a group of the user's called much the same.
+      // A tailored resume may have its own heading for a group, such as one translated into its language.
+      const own = groupId !== null ? units?.find((unit) => unit.id === `${GROUP_UNIT_PREFIX}${groupId}`)?.text.trim() : "";
       const title =
-        groupId !== null ? groups.get(groupId)!.name.trim() || labels.experience : groups.size > 0 ? labels.otherExperience : labels.experience;
+        groupId !== null ? own || groups.get(groupId)!.name.trim() || labels.experience : groups.size > 0 ? labels.otherExperience : labels.experience;
       return [{ groupId, title, companies: companies(under) }];
     });
   const project = (entry: ProfileData["projects"][number], bullets: string, skills = namesOf(entry.skillIds)) => ({
@@ -238,11 +241,11 @@ export function resumeContent(
     href: publicationHref(entry.link),
   });
   // A degree's name written for this resume, such as one translated from the chat, else the profile's.
-  const education = (entry: ProfileData["education"][number], notes: string, title?: string) => ({
+  const education = (entry: ProfileData["education"][number], notes: string, title?: string, place?: string) => ({
     id: entry.id,
     degree: (title?.trim() || entry.degree).trim(),
     school: entry.school.trim(),
-    location: showLocations ? entry.location.trim() : "",
+    location: showLocations ? (place?.trim() || entry.location).trim() : "",
     dates: formatDateRange(entry, dates),
     notes: notes.trim(),
   });
@@ -293,12 +296,14 @@ export function resumeContent(
       units.flatMap((unit) => {
         if (!unit.id.startsWith(prefix)) return [];
         const entry = entries.find(({ id }) => `${prefix}${id}` === unit.id);
-        return entry ? [{ entry, text: unit.text, skills: unit.skills, title: unit.title }] : [];
+        return entry ? [{ entry, text: unit.text, skills: unit.skills, title: unit.title, place: unit.place }] : [];
       });
 
     // A version saved before resumes had their own headline shows the profile's.
     const headline = units.find((unit) => unit.id === HEADLINE_UNIT);
     if (headline) content.headline = headline.text.trim();
+    // The headline unit also holds the resume's own "City, Country", such as one translated from the chat.
+    if (headline?.place?.trim()) content.contacts = contactItems({ ...basics, city: headline.place, country: "" }, today, labels);
     content.summary = text("summary").trim();
     content.skills = text("skills").trim();
     content.languages = text("languages").trim();
@@ -308,7 +313,7 @@ export function resumeContent(
     const roles = withUnit("experience:", profile.experience);
     content.experience = experience(roles, profileGroupOrder ? profileOrder : [...new Set(roles.map(({ entry }) => groupOf(entry)))]);
     content.projects = withUnit("project:", profile.projects).map(({ entry, text, skills }) => project(entry, text, skills));
-    content.education = withUnit("education:", profile.education).map(({ entry, text, title }) => education(entry, text, title));
+    content.education = withUnit("education:", profile.education).map(({ entry, text, title, place }) => education(entry, text, title, place));
     // Tailoring decides which courses stay and, for page-limit.ts to trim the
     // least relevant first, keeps their units by relevance. The resume itself
     // lists them in the profile's order, so they don't read out of date order.

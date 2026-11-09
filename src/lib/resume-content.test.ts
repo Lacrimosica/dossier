@@ -124,6 +124,20 @@ describe("resumeContent", () => {
     expect(companies(content)[0].roles[0].role).toBe(profile.experience.find((entry) => `experience:${entry.id}` === role.id)!.role);
     const titled = resumeContent(profile, { units: demoResumeUnits().map((unit) => (unit.id === role.id ? { ...unit, title: "Product designer senior" } : unit)) });
     expect(companies(titled)[0].roles[0].role).toBe("Product designer senior");
+    // And places: the headline unit's is the contact line's "City, Country", a role's or degree's its location.
+    expect(content.contacts).toContain("Rotterdam, Netherlands");
+    const placed = resumeContent(
+      profile,
+      {
+        showLocations: true,
+        units: demoResumeUnits().map((unit) =>
+          unit.id === "headline" ? { ...unit, place: "Rotterdam, Paesi Bassi" } : unit.id.startsWith("education:") ? { ...unit, place: "Altrove" } : unit,
+        ),
+      },
+    );
+    expect(placed.contacts).toContain("Rotterdam, Paesi Bassi");
+    expect(placed.contacts).not.toContain("Rotterdam, Netherlands");
+    expect(placed.education.map((entry) => entry.location)).toContain("Altrove");
     const degree = demoResumeUnits().find((unit) => unit.id.startsWith("education:"))!;
     const renamed = resumeContent(profile, { units: demoResumeUnits().map((unit) => (unit.id === degree.id ? { ...unit, title: "Laurea magistrale" } : unit)) });
     expect(renamed.education.find((entry) => `education:${entry.id}` === degree.id)?.degree).toBe("Laurea magistrale");
@@ -345,6 +359,19 @@ describe("resumeContent", () => {
         ["Esperienze nel terzo settore", ["Fieldnote"]],
         ["Esperienze professionali", ["Northwind Logistics"]],
         ["Altre esperienze", ["Studio Brik"]],
+      ]);
+    });
+
+    it("shows a tailored resume's own heading for a group, such as a translated one", () => {
+      const units = [
+        { id: `experience:${northwind.id}`, label: "Northwind role", text: "" },
+        { id: `experience:${fieldnote.id}`, label: "Fieldnote role", text: "" },
+        { id: "group:tech", label: "Esperienze professionali heading", text: "Professional experience" },
+        { id: "group:nonprofit", label: "Esperienze nel terzo settore heading", text: "  " },
+      ];
+      expect(headings(resumeContent(grouped, { units }))).toEqual([
+        ["Professional experience", ["Northwind Logistics"]],
+        ["Esperienze nel terzo settore", ["Fieldnote"]],
       ]);
     });
 

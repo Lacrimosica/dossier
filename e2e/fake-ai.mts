@@ -84,6 +84,8 @@ const answers: Record<string, (messages: Message[]) => unknown> = {
       roles: profile.experience.map((entry) => ({ id: entry.id, bullets: entry.bullets })),
       // The profile's own order of groups.
       groupOrder: (profile.experienceGroups ?? []).map((group) => group.id),
+      // Their names as the profile has them: the same language.
+      groupNames: (profile.experienceGroups ?? []).map((group) => ({ id: group.id, name: group.name })),
       projects: profile.projects.map((entry) => ({ id: entry.id, bullets: entry.bullets })),
       skills: profile.skills,
       education: profile.education.map((entry) => ({ id: entry.id, notes: entry.notes })),

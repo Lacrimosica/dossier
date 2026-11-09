@@ -2,6 +2,7 @@ import type { Extracted, Match, Unit } from "@/lib/application-data";
 import { citationText } from "@/lib/citation";
 import { languageNames } from "@/lib/languages";
 import { experienceMonths, formatDateRange, languageLevelLabel, type ProfileData } from "@/lib/profile";
+import { isGroupUnit } from "@/lib/unit-text";
 
 // The fact guard (E6-6, PRD §7, §12 "zero invented facts"): after each
 // generation, the names, numbers, percentages, years and credentials in the
@@ -144,7 +145,8 @@ export function unverifiedFacts(text: string, sources: FactSources): string[] {
 export function guardUnits(units: Unit[], sources: FactSources): Unit[] {
   return units.map(({ id, label, text }) => {
     const unit = { id, label, text };
-    if (["skills", "languages", "interests", "sign-off"].includes(id)) return unit;
+    // An experience group's heading is a heading, not a claim, and a translated one never matches the profile.
+    if (["skills", "languages", "interests", "sign-off"].includes(id) || isGroupUnit(id)) return unit;
     const unverified = unverifiedFacts(text, sources);
     return unverified.length > 0 ? { ...unit, unverified } : unit;
   });

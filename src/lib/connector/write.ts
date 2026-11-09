@@ -40,6 +40,11 @@ export const writtenResumeSchema = z.object({
     .max(50)
     .default([])
     .describe("When get_profile has experienceGroups: their ids, the group closest to this job first. Each is a heading of its own; roles stay in their group"),
+  groupNames: z
+    .array(z.object({ id: z.string(), name: z.string().max(100) }))
+    .max(50)
+    .default([])
+    .describe("When get_profile has experienceGroups: each group's heading in the resume's language, by id; left out, the profile's name shows"),
   projects: z.array(z.object({ id: z.string(), bullets: z.array(z.string().max(400)).max(6) })).default([]),
   skills: z.array(z.string().max(100)).describe("The profile's own skills, most relevant first; others are dropped"),
   interests: z

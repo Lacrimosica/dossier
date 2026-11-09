@@ -33,6 +33,12 @@ export const unitSchema = z.object({
    * profile entry's (`unitTitle`).
    */
   title: z.string().optional(),
+  /**
+   * A place on this resume, changed from the chat, e.g. translated: a role's
+   * or degree's location, or on the headline unit the "City, Country" under
+   * the name. Absent, the resume shows the profile's (`unitPlace`).
+   */
+  place: z.string().optional(),
 });
 export type Unit = z.infer<typeof unitSchema>;
 
@@ -171,6 +177,9 @@ export const unitEditSchema = z.object({
   /** A role's or degree's new title, when the edit changed it, and the one it replaced. */
   title: z.string().optional(),
   previousTitle: z.string().optional(),
+  /** A new place (`Unit.place`), when the edit changed it, and the one it replaced. */
+  place: z.string().optional(),
+  previousPlace: z.string().optional(),
 });
 
 /**

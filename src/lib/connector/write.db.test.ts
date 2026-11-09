@@ -42,6 +42,7 @@ const written = (overrides: Partial<WrittenApplication> = {}): WrittenApplicatio
       { id: "made-up", bullets: ["Invented role"] },
     ],
     groupOrder: [],
+    groupNames: [],
     projects: [],
     skills: [profile.skills[0].name, "Not a skill of theirs"],
     education: [],

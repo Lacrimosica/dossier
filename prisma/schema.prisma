@@ -711,23 +711,25 @@ enum ChatRole {
 
 /// A message in an application's "Refine with AI" panel (APP-7).
 model ChatMessage {
-  id            String      @id @default(cuid())
-  applicationId String
-  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  role          ChatRole
-  text          String
+  id               String      @id @default(cuid())
+  applicationId    String
+  application      Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  role             ChatRole
+  text             String
   /// The unit the message is about ("About: Summary"), if any.
-  targetUnit    String?
+  targetUnit       String?
   /// Unit changes it made, with the previous text for Undo (editsSchema).
-  edits         Json?
-  undone        Boolean     @default(false)
+  edits            Json?
+  undone           Boolean     @default(false)
   /// The letter's tone before this message changed it, for Undo; null when it didn't.
-  previousTone  Tone?
+  previousTone     Tone?
+  /// The documents' language before this message switched it (the application's `language`), for Undo; null when it didn't.
+  previousLanguage String?
   /// For AI messages, the prompt version that wrote it (E6-5).
-  writtenWith   String?
+  writtenWith      String?
   /// An AI reply that made no edits because the profile lacks a fact, so the panel offers to add it there (.scratch/profile-backprop).
-  declined      Boolean     @default(false)
-  createdAt     DateTime    @default(now())
+  declined         Boolean     @default(false)
+  createdAt        DateTime    @default(now())
 
   @@index([applicationId, createdAt])
 }
