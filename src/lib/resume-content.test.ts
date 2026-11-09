@@ -79,6 +79,8 @@ describe("resumeContent", () => {
       languages: [],
       interests: [],
       experience: [],
+      skillGroups: [],
+      skillTracks: [],
       experienceGroups: [],
       projects: [],
       education: [],
@@ -322,6 +324,8 @@ describe("resumeContent", () => {
     it("leaves out a group without roles, names an unnamed one like the section, and treats a removed group as none", () => {
       const content = resumeContent({
         ...grouped,
+        skillGroups: [],
+        skillTracks: [],
         experienceGroups: [{ id: "empty", name: "Volunteering" }, { id: "nonprofit", name: " " }],
       });
       expect(headings(content)).toEqual([

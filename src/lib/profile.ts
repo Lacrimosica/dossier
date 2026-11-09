@@ -172,7 +172,11 @@ export function interestsFromValue(value: string | undefined): string[] {
   return interests;
 }
 
-export type SkillItem = { id: string; name: string };
+export type SkillItem = { id: string; name: string; groupId: string | null };
+/** A named set of skills (.scratch/skill-groups), in at most one field. */
+export type SkillGroupItem = { id: string; name: string; trackId: string | null };
+/** What the screens call a field: a label on skill groups that only filters the list. */
+export type SkillTrackItem = { id: string; name: string };
 /** A spoken language: by its code, named in English, or as written without one (.scratch/language-codes). */
 export type LanguageItem = { id: string; code: string | null; name: string; level: LanguageLevel };
 export type ExperienceItem = DateSpan & {
@@ -234,6 +238,10 @@ export type ProfileData = {
   /** The photo for resumes (#224); null without one. Never given to the AI. */
   photo: ProfilePhoto | null;
   skills: SkillItem[];
+  /** In the order set by hand; empty when the skills aren't grouped. */
+  skillGroups: SkillGroupItem[];
+  /** The fields skill groups can be in; empty when there are none. */
+  skillTracks: SkillTrackItem[];
   languages: LanguageItem[];
   /** Hobbies and interests, as typed, in the order added. */
   interests: string[];

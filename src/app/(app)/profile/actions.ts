@@ -102,8 +102,17 @@ export const removePhoto = action(z.object({}), async () => {
 const id = z.string().min(1);
 const skillName = z.string().trim().min(1, "Type a skill first.").max(100);
 
-/** Adds a skill (PRO-3). An existing one, in any case, is returned instead of a duplicate. */
-export const addSkill = action(z.object({ name: skillName }), ({ name }) => findOrCreateSkill(name));
+/** A skill group's id, or null when it's gone (removed in another tab): the skill goes without one. */
+async function skillGroupId(groupId: string | null | undefined): Promise<string | null> {
+  if (!groupId) return null;
+  const group = await prisma.skillGroup.findUnique({ where: { id: groupId }, select: { id: true } });
+  return group?.id ?? null;
+}
+
+/** Adds a skill (PRO-3), in a group if one's given. An existing one, in any case, is returned instead of a duplicate. */
+export const addSkill = action(z.object({ name: skillName, groupId: id.nullish() }), async ({ name, groupId }) =>
+  findOrCreateSkill(name, await skillGroupId(groupId)),
+);
 
 /** Removes a skill; the database also detaches it from every role (PRO-3). */
 export const removeSkill = action(z.object({ id }), async ({ id }) => {
@@ -166,6 +175,107 @@ function idsToRename<T extends { id: string }>(entries: T[], name: (entry: T) =>
   const key = entry ? companyKey(name(entry)) : null;
   return entries.filter((other) => other.id === id || (everywhere && key !== null && companyKey(name(other)) === key)).map((other) => other.id);
 }
+
+// ─── Skill groups and fields (.scratch/skill-groups) ─────────────────────────
+
+const skillGroupItem = ({ id, name, trackId }: { id: string; name: string; trackId: string | null }) => ({ id, name, trackId });
+const skillTrackItem = ({ id, name }: { id: string; name: string }) => ({ id, name });
+
+/** The next `sort` among the skill groups, so a new or restored group goes last. */
+async function nextSkillGroupSort(db: Prisma.TransactionClient) {
+  const { _max } = await db.skillGroup.aggregate({ _max: { sort: true } });
+  return (_max.sort ?? -1) + 1;
+}
+
+/** "Add a group": last of the groups, with the name typed. */
+export const createSkillGroup = action(z.object({ name: text(200) }), async ({ name }) =>
+  skillGroupItem(await prisma.skillGroup.create({ data: { name, sort: await nextSkillGroupSort(prisma) } })),
+);
+
+/** Autosaves a group's name. */
+export const renameSkillGroup = action(z.object({ id, name: text(200) }), async ({ id, name }) => {
+  await prisma.skillGroup.updateMany({ where: { id }, data: { name } });
+  return null;
+});
+
+/** Removes a group; its skills stay. Answers with those skills, so the toast's Undo can put them back in it. */
+export const removeSkillGroup = action(z.object({ id }), async ({ id }) =>
+  prisma.$transaction(async (tx) => {
+    const skills = await tx.skill.findMany({ where: { groupId: id }, select: { id: true } });
+    await tx.skillGroup.deleteMany({ where: { id } });
+    return skills.map((skill) => skill.id);
+  }),
+);
+
+/**
+ * Undo for removeSkillGroup: the group again, back at `index` among the groups,
+ * with the skills that were in it and haven't gone to another group since.
+ */
+export const restoreSkillGroup = action(
+  z.object({ id, name: text(200), trackId: id.nullable(), skillIds: z.array(id), index: z.number().int().min(0) }),
+  async ({ id, name, trackId, skillIds, index }) =>
+    prisma.$transaction(async (tx) => {
+      // Its field may have been removed since.
+      const track = trackId ? await tx.skillTrack.findUnique({ where: { id: trackId }, select: { id: true } }) : null;
+      const group = await tx.skillGroup.upsert({
+        where: { id },
+        create: { id, name, trackId: track?.id ?? null, sort: await nextSkillGroupSort(tx) },
+        update: {},
+      });
+      const others = await tx.skillGroup.findMany({ where: { id: { not: id } }, orderBy: [{ sort: "asc" }, { createdAt: "asc" }], select: { id: true } });
+      const order = others.map((other) => other.id).toSpliced(index, 0, id);
+      for (const [sort, groupId] of order.entries()) await tx.skillGroup.update({ where: { id: groupId }, data: { sort } });
+      const moved = await tx.skill.findMany({ where: { id: { in: skillIds }, groupId: null }, select: { id: true } });
+      await tx.skill.updateMany({ where: { id: { in: moved.map((skill) => skill.id) } }, data: { groupId: group.id } });
+      return { group: skillGroupItem(group), skillIds: moved.map((skill) => skill.id) };
+    }),
+);
+
+/** Saves the groups' order: `ids` is every skill group, in the new order. */
+export const reorderSkillGroups = action(z.object({ ids: z.array(id) }), async ({ ids }) => {
+  await prisma.$transaction(async (tx) => {
+    const known = new Set((await tx.skillGroup.findMany({ select: { id: true } })).map((group) => group.id));
+    if (ids.length !== known.size || new Set(ids).size !== ids.length || !ids.every((groupId) => known.has(groupId))) {
+      throw new ActionError("The list changed in the meantime. Reload the page and try again.");
+    }
+    for (const [sort, groupId] of ids.entries()) await tx.skillGroup.update({ where: { id: groupId }, data: { sort } });
+  });
+  return null;
+});
+
+/** Puts skills in a group, or (null) in none: several at once, since sorting a long list one by one is the chore this is here to end. */
+export const setSkillsGroup = action(z.object({ ids: z.array(id), groupId: id.nullable() }), async ({ ids, groupId }) => {
+  const group = await skillGroupId(groupId);
+  if (groupId && !group) throw new ActionError("That group was removed in the meantime. Reload the page and try again.");
+  await prisma.skill.updateMany({ where: { id: { in: ids } }, data: { groupId: group } });
+  return null;
+});
+
+/** "Add a field": last of the fields, with the name typed. */
+export const createSkillTrack = action(z.object({ name: text(100) }), async ({ name }) => {
+  const { _max } = await prisma.skillTrack.aggregate({ _max: { sort: true } });
+  return skillTrackItem(await prisma.skillTrack.create({ data: { name, sort: (_max.sort ?? -1) + 1 } }));
+});
+
+/** Autosaves a field's name. */
+export const renameSkillTrack = action(z.object({ id, name: text(100) }), async ({ id, name }) => {
+  await prisma.skillTrack.updateMany({ where: { id }, data: { name } });
+  return null;
+});
+
+/** Removes a field; the database leaves its groups, without one. */
+export const removeSkillTrack = action(z.object({ id }), async ({ id }) => {
+  await prisma.skillTrack.deleteMany({ where: { id } });
+  return null;
+});
+
+/** Puts a group in a field, or (null) in none. */
+export const setSkillGroupTrack = action(z.object({ id, trackId: id.nullable() }), async ({ id, trackId }) => {
+  const track = trackId ? await prisma.skillTrack.findUnique({ where: { id: trackId }, select: { id: true } }) : null;
+  if (trackId && !track) throw new ActionError("That field was removed in the meantime. Reload the page and try again.");
+  await prisma.skillGroup.updateMany({ where: { id }, data: { trackId: track?.id ?? null } });
+  return null;
+});
 
 // ─── Experience (PRO-5, PRO-6) ───────────────────────────────────────────────
 

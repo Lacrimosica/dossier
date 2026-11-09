@@ -269,6 +269,38 @@ describe("importExport (E10-6)", () => {
     expect(await prisma().course.count()).toBe(0);
   });
 
+  it("restores skill groups and fields, and reads files from before them as having none (.scratch/skill-groups)", async () => {
+    const track = await prisma().skillTrack.create({ data: { name: "Ristorazione" } });
+    const group = await prisma().skillGroup.create({ data: { name: "Sala e banco", trackId: track.id } });
+    const skill = await prisma().skill.create({ data: { name: "Servizio ai tavoli", groupId: group.id } });
+    const file = JSON.parse(JSON.stringify(await buildExport(prisma(), { now })));
+
+    await prisma().skillGroup.deleteMany();
+    await prisma().skillTrack.deleteMany();
+    await importExport(prisma(), exportSchema.parse(file));
+    expect(await prisma().skillTrack.findMany()).toEqual([track]);
+    expect(await prisma().skillGroup.findMany()).toEqual([group]);
+    expect(await prisma().skill.findUniqueOrThrow({ where: { id: skill.id } })).toMatchObject({ groupId: group.id });
+
+    // A skill or group pointing at something the file doesn't have goes without it.
+    const dangling = { ...file.profile, skillTracks: [], skillGroups: [{ ...file.profile.skillGroups[0], id: "other" }] };
+    const loose = parseExport(JSON.stringify({ ...file, profile: dangling }));
+    if (!loose.ok) throw new Error("the file should parse");
+    await importExport(prisma(), loose.data);
+    expect(await prisma().skillGroup.findMany()).toMatchObject([{ id: "other", trackId: null }]);
+    expect(await prisma().skill.findUniqueOrThrow({ where: { id: skill.id } })).toMatchObject({ groupId: null });
+
+    // An older file: neither list, and skills without a groupId.
+    const skills = file.profile.skills.map((entry: Record<string, unknown>) => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== "groupId")));
+    const parsed = parseExport(JSON.stringify({ ...file, schemaVersion: 8, profile: { ...file.profile, skills, skillGroups: undefined, skillTracks: undefined } }));
+    expect(parsed).toMatchObject({ ok: true, data: { schemaVersion: 8, profile: { skillGroups: [], skillTracks: [] } } });
+    if (!parsed.ok) return;
+    await importExport(prisma(), parsed.data);
+    expect(await prisma().skillGroup.count()).toBe(0);
+    expect(await prisma().skillTrack.count()).toBe(0);
+    expect(await prisma().skill.count({ where: { groupId: { not: null } } })).toBe(0);
+  });
+
   it("restores experience groups, each role's and career breaks, and reads files from before them as having none (.scratch/experience-groups)", async () => {
     const group = await prisma().entryGroup.create({ data: { section: "EXPERIENCE", name: "Esperienze nel terzo settore" } });
     const [role] = await prisma().experience.findMany({ orderBy: { sort: "asc" }, take: 1 });

@@ -120,6 +120,7 @@ export function ProjectsSection({ profile, update, order }: { profile: ProfileDa
             entry={entry}
             noun="project"
             skills={profile.skills}
+            groups={profile.skillGroups}
             update={update}
             setLinks={(change) =>
               update((current) => ({

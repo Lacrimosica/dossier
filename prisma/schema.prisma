@@ -35,9 +35,42 @@ model Skill {
   /// Unique ignoring case ("Figma" and "figma" are the same skill).
   name        String            @unique @db.Citext
   sort        Int               @default(0)
+  /// Its one group, if any. Deleting a group leaves its skills without one.
+  groupId     String?
+  group       SkillGroup?       @relation(fields: [groupId], references: [id], onDelete: SetNull)
   experiences ExperienceSkill[]
   projects    ProjectSkill[]
   createdAt   DateTime          @default(now())
+
+  @@index([groupId])
+}
+
+/// A named set of skills, e.g. "Backend" (.scratch/skill-groups). Not an
+/// EntryGroup: it has a field, and on a resume it's a label on a line, not a
+/// heading over entries.
+model SkillGroup {
+  id        String      @id @default(cuid())
+  name      String      @default("")
+  sort      Int         @default(0)
+  /// Its one field, if any. Deleting a field leaves its groups without one.
+  trackId   String?
+  track     SkillTrack? @relation(fields: [trackId], references: [id], onDelete: SetNull)
+  skills    Skill[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@index([trackId])
+}
+
+/// What the screens call a "field", e.g. "Tech" or "Ristorazione": a label on
+/// skill groups that only filters the list. It never reaches a resume or the AI.
+model SkillTrack {
+  id        String       @id @default(cuid())
+  name      String       @default("")
+  sort      Int          @default(0)
+  groups    SkillGroup[]
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
 }
 
 enum LanguageLevel {

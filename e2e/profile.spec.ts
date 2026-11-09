@@ -37,7 +37,8 @@ test("fills in the profile, keeps it and shows it on the base resume", async ({ 
   await page.getByLabel("Role", { exact: true }).fill("Design Lead");
   await page.getByLabel("Company", { exact: true }).fill("Acme Payments");
   await page.getByLabel("What you did").fill("Led the redesign of the payout flow\nSet up the design system");
-  await page.getByRole("group", { name: "Skills you used here" }).getByRole("button", { name: "Accessibility" }).click();
+  await page.getByLabel("Find or add a skill for this role").fill("Accessibility");
+  await page.getByLabel("Find or add a skill for this role").press("Enter");
   await page.getByLabel("What you did").blur();
   await expect(page.getByText("Saved just now")).toBeVisible();
 
@@ -60,7 +61,8 @@ test("adds a project with its skills and shows it on the base resume (PRO-13)", 
   await page.getByLabel("Project", { exact: true }).fill("Churn predictor");
   await page.getByLabel("Link", { exact: true }).fill("https://github.com/jane/churn");
   await page.getByLabel("What you did").fill("Trained a model on two years of usage data\nShipped a dashboard the support team uses daily");
-  await page.getByRole("group", { name: "Skills you used here" }).getByRole("button", { name: "Figma" }).click();
+  await page.getByLabel("Find or add a skill for this project").fill("Figma");
+  await page.getByLabel("Find or add a skill for this project").press("Enter");
   await page.getByLabel("What you did").blur();
   await expect(page.getByText("Saved just now")).toBeVisible();
 

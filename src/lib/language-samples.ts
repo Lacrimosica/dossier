@@ -314,7 +314,7 @@ export function sampleProfile(sample: Sample): ProfileData {
       summary: sample.summary,
       birthOnResumes: "none",
     },
-    skills: sample.skills.map((name, index) => ({ id: `skill-${index}`, name })),
+    skills: sample.skills.map((name, index) => ({ id: `skill-${index}`, name, groupId: null })),
     languages: [],
     interests: [],
     experience: [
@@ -334,6 +334,8 @@ export function sampleProfile(sample: Sample): ProfileData {
         careerBreak: false,
       },
     ],
+    skillGroups: [],
+    skillTracks: [],
     experienceGroups: [],
     projects: [],
     education: [

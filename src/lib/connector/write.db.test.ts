@@ -107,6 +107,8 @@ describe("an application written in Claude chat (#221)", () => {
     const [e1, e2, e3] = profile.experience;
     vi.mocked(loadProfile).mockResolvedValueOnce({
       ...profile,
+      skillGroups: [],
+      skillTracks: [],
       experienceGroups: [{ id: "tech", name: "Tech" }, { id: "nonprofit", name: "Non-profit" }],
       experience: [{ ...e1, groupId: "tech" }, { ...e2, groupId: "nonprofit" }, { ...e3, groupId: "tech" }],
     });

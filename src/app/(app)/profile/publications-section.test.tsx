@@ -33,6 +33,8 @@ function Harness() {
     languages: [],
     interests: [],
     experience: [],
+    skillGroups: [],
+    skillTracks: [],
     experienceGroups: [],
     projects: [],
     education: [],

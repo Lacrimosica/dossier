@@ -10,6 +10,14 @@ import {
   applyProfileImport,
   applyProfileReview,
   addSkill,
+  createSkillGroup,
+  createSkillTrack,
+  removeSkillGroup,
+  removeSkillTrack,
+  reorderSkillGroups,
+  restoreSkillGroup,
+  setSkillGroupTrack,
+  setSkillsGroup,
   attachNewProjectSkill,
   attachNewSkill,
   createCourse,
@@ -393,6 +401,92 @@ describe("experience groups (.scratch/experience-groups)", () => {
     if (!created.ok) throw new Error(created.error);
     await removeExperience({ id: created.data.id });
     expect(await restoreExperience(created.data)).toMatchObject({ ok: true, data: { groupId: tech.id } });
+  });
+});
+
+describe("skill groups and fields (.scratch/skill-groups)", () => {
+  const skillsIn = async (groupId: string | null) =>
+    (await prisma().skill.findMany({ where: { groupId }, orderBy: { name: "asc" } })).map((skill) => skill.name);
+  const created = async (name: string) => {
+    const result = await createSkillGroup({ name });
+    if (!result.ok) throw new Error(result.error);
+    return result.data;
+  };
+
+  it("adds a skill in a group, but doesn't move one that's already there", async () => {
+    const group = await created("Backend");
+    expect(await addSkill({ name: "Kafka", groupId: group.id })).toMatchObject({ ok: true, data: { added: true, skill: { name: "Kafka", groupId: group.id } } });
+    expect(await addSkill({ name: "kafka", groupId: null })).toMatchObject({ ok: true, data: { added: false, skill: { groupId: group.id } } });
+    // A group removed in another tab isn't a reason to lose what was typed.
+    expect(await addSkill({ name: "Redis", groupId: "gone" })).toMatchObject({ ok: true, data: { added: true, skill: { groupId: null } } });
+  });
+
+  it("moves several skills together, and refuses a group that's gone", async () => {
+    const group = await created("Backend");
+    const kafka = await prisma().skill.create({ data: { name: "Kafka" } });
+    const redis = await prisma().skill.create({ data: { name: "Redis" } });
+    await setSkillsGroup({ ids: [kafka.id, redis.id], groupId: group.id });
+    expect(await skillsIn(group.id)).toEqual(["Kafka", "Redis"]);
+
+    expect(await setSkillsGroup({ ids: [kafka.id], groupId: "gone" })).toMatchObject({ ok: false });
+    expect(await skillsIn(group.id)).toEqual(["Kafka", "Redis"]);
+
+    await setSkillsGroup({ ids: [kafka.id], groupId: null });
+    expect(await skillsIn(null)).toEqual(["Kafka"]);
+  });
+
+  it("removes a group but not its skills, and Undo puts both back in place", async () => {
+    const first = await created("Backend");
+    const second = await created("Cloud");
+    const track = await prisma().skillTrack.create({ data: { name: "Tech" } });
+    await prisma().skillGroup.update({ where: { id: first.id }, data: { trackId: track.id } });
+    const kafka = await prisma().skill.create({ data: { name: "Kafka", groupId: first.id } });
+    const redis = await prisma().skill.create({ data: { name: "Redis", groupId: first.id } });
+
+    const removed = await removeSkillGroup({ id: first.id });
+    if (!removed.ok) throw new Error(removed.error);
+    expect(removed.data.toSorted()).toEqual([kafka.id, redis.id].toSorted());
+    expect(await skillsIn(null)).toEqual(["Kafka", "Redis"]);
+
+    // One went to another group in the meantime: it stays there.
+    await setSkillsGroup({ ids: [redis.id], groupId: second.id });
+    await restoreSkillGroup({ id: first.id, name: "Backend", trackId: track.id, skillIds: removed.data, index: 0 });
+    expect(await skillsIn(first.id)).toEqual(["Kafka"]);
+    expect(await skillsIn(second.id)).toEqual(["Redis"]);
+    const profile = await loadProfile();
+    expect(profile.skillGroups).toEqual([
+      { id: first.id, name: "Backend", trackId: track.id },
+      { id: second.id, name: "Cloud", trackId: null },
+    ]);
+  });
+
+  it("restores a group without its field when that was removed too", async () => {
+    const group = await created("Backend");
+    await removeSkillGroup({ id: group.id });
+    expect(await restoreSkillGroup({ id: group.id, name: "Backend", trackId: "gone", skillIds: [], index: 0 })).toMatchObject({
+      ok: true,
+      data: { group: { trackId: null } },
+    });
+  });
+
+  it("reorders groups, and refuses a list that's out of date", async () => {
+    const first = await created("Backend");
+    const second = await created("Cloud");
+    await reorderSkillGroups({ ids: [second.id, first.id] });
+    expect((await loadProfile()).skillGroups.map((group) => group.name)).toEqual(["Cloud", "Backend"]);
+    expect(await reorderSkillGroups({ ids: [first.id] })).toMatchObject({ ok: false });
+  });
+
+  it("removes a field but not its groups, and refuses a field that's gone", async () => {
+    const group = await created("Sala e banco");
+    const made = await createSkillTrack({ name: "Ristorazione" });
+    if (!made.ok) throw new Error(made.error);
+    await setSkillGroupTrack({ id: group.id, trackId: made.data.id });
+    expect((await loadProfile()).skillGroups).toEqual([{ id: group.id, name: "Sala e banco", trackId: made.data.id }]);
+
+    await removeSkillTrack({ id: made.data.id });
+    expect((await loadProfile()).skillGroups).toEqual([{ id: group.id, name: "Sala e banco", trackId: null }]);
+    expect(await setSkillGroupTrack({ id: group.id, trackId: made.data.id })).toMatchObject({ ok: false });
   });
 });
 

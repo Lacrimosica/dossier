@@ -312,6 +312,8 @@ describe("ResumeDocument", () => {
     const [northwind, fieldnote, brik] = profile.experience;
     const grouped = {
       ...profile,
+      skillGroups: [],
+      skillTracks: [],
       experienceGroups: [{ id: "np", name: "Esperienze nel terzo settore" }, { id: "tech", name: "Esperienze professionali" }],
       experience: [{ ...northwind, groupId: "tech" }, { ...fieldnote, groupId: "np" }, { ...brik, groupId: null }],
     };

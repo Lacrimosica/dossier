@@ -45,10 +45,10 @@ import { appVersion } from "@/lib/version";
 // behind: they belong to the server or the mailbox, not the user's data.
 
 export const EXPORT_FORMAT = "dossier-export";
-/** Bump when the file's shape changes; imports refuse versions they don't know. 2 added Find jobs' postings and keys (E14-9), 3 projects (PRO-13) and the job agent (E16), 4 facts (PRO-14, APP-15), 5 publications (#218), the profile photo's theme and application options (#224) and Startups (#222), 6 courses & certificates, 7 language codes, 8 experience groups and career breaks. */
-export const EXPORT_SCHEMA_VERSION = 8;
+/** Bump when the file's shape changes; imports refuse versions they don't know. 2 added Find jobs' postings and keys (E14-9), 3 projects (PRO-13) and the job agent (E16), 4 facts (PRO-14, APP-15), 5 publications (#218), the profile photo's theme and application options (#224) and Startups (#222), 6 courses & certificates, 7 language codes, 8 experience groups and career breaks, 9 skill groups and fields. */
+export const EXPORT_SCHEMA_VERSION = 9;
 /** The versions imports can read. */
-export const EXPORT_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8];
+export const EXPORT_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
 
 /** The setting that holds the encrypted API key, which only this server can read. */
 const API_KEY_SETTING = "apiKeyEnc";
@@ -82,7 +82,12 @@ const optionalDate = date.nullable();
 const int = z.number().int();
 const text = z.string();
 
-const skill = z.object({ id: text, name: text, sort: int, createdAt: date });
+/** `groupId` is absent in files before version 9. */
+const skill = z.object({ id: text, name: text, sort: int, groupId: text.nullable().default(null), createdAt: date });
+/** A named set of skills, in at most one field (.scratch/skill-groups). */
+const skillGroup = z.object({ id: text, name: text, sort: int, trackId: text.nullable(), createdAt: date, updatedAt: date });
+/** What the screens call a field. */
+const skillTrack = z.object({ id: text, name: text, sort: int, createdAt: date, updatedAt: date });
 /** `code` is absent in files before version 7, which import by name (.scratch/language-codes). */
 const language = z.object({ id: text, code: text.nullable().default(null), name: text, level: z.enum(LanguageLevel), sort: int, createdAt: date });
 const span = {
@@ -376,12 +381,15 @@ const postingSearch = z.object({
 /** An export file as read back (E10-6). */
 export const exportSchema = z.object({
   format: z.literal(EXPORT_FORMAT),
-  schemaVersion: z.literal([1, 2, 3, 4, 5, 6, 7, 8]),
+  schemaVersion: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9]),
   appVersion: text,
   exportedAt: date,
   profile: z.object({
     fields: z.array(keyValue),
     skills: z.array(skill),
+    /** Absent in files before version 9. */
+    skillGroups: z.array(skillGroup).default([]),
+    skillTracks: z.array(skillTrack).default([]),
     languages: z.array(language),
     experience: z.array(experience),
     /** Absent in files before version 8. */
@@ -434,9 +442,11 @@ export async function buildExport(
   { includeApiKey = false, now = new Date() }: { includeApiKey?: boolean; now?: Date } = {},
 ): Promise<DossierExport> {
   return db.$transaction(async (tx) => {
-    const [fields, skills, languages, experience, groups, projects, education, courses, publications, references, facts, themes, settings, applications, postings, searches, agentCandidates, startups, startupBlocks] = await Promise.all([
+    const [fields, skills, skillGroups, skillTracks, languages, experience, groups, projects, education, courses, publications, references, facts, themes, settings, applications, postings, searches, agentCandidates, startups, startupBlocks] = await Promise.all([
       tx.profileField.findMany({ select: { key: true, value: true }, orderBy: { key: "asc" } }),
-      tx.skill.findMany({ select: { id: true, name: true, sort: true, createdAt: true }, orderBy: { createdAt: "asc" } }),
+      tx.skill.findMany({ select: { id: true, name: true, sort: true, groupId: true, createdAt: true }, orderBy: { createdAt: "asc" } }),
+      tx.skillGroup.findMany({ orderBy: [{ sort: "asc" }, { createdAt: "asc" }] }),
+      tx.skillTrack.findMany({ orderBy: [{ sort: "asc" }, { createdAt: "asc" }] }),
       tx.language.findMany({ select: { id: true, code: true, name: true, level: true, sort: true, createdAt: true }, orderBy: { createdAt: "asc" } }),
       tx.experience.findMany({ include: { skills: { select: { skillId: true } } }, orderBy: { createdAt: "asc" } }),
       tx.entryGroup.findMany({ orderBy: [{ sort: "asc" }, { createdAt: "asc" }] }),
@@ -496,6 +506,8 @@ export async function buildExport(
       profile: {
         fields,
         skills,
+        skillGroups,
+        skillTracks,
         languages,
         experience: experience.map(({ skills: links, ...entry }) => ({ ...entry, skillIds: links.map((link) => link.skillId) })),
         groups,

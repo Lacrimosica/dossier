@@ -269,7 +269,7 @@ describe("the document tabs (E8-2)", () => {
     expect(screen.queryByRole("switch", { name: "Profile's group order" })).not.toBeInTheDocument();
     unmount();
 
-    render(<ApplicationView {...props} profile={{ ...props.profile, experienceGroups: [{ id: "g1", name: "Design" }] }} />);
+    render(<ApplicationView {...props} profile={{ ...props.profile, skillGroups: [], skillTracks: [], experienceGroups: [{ id: "g1", name: "Design" }] }} />);
     const toggle = screen.getByRole("switch", { name: "Profile's group order" });
     expect(toggle).toHaveAttribute("aria-checked", "false");
     await user.click(toggle);
@@ -998,7 +998,7 @@ describe("one-page trimming on the Resume tab (E10-10)", () => {
 describe("what's in the profile but not on the resume", () => {
   const withAdded = {
     ...props.profile,
-    skills: [...props.profile.skills, { id: "skill-new", name: "Kubernetes" }],
+    skills: [...props.profile.skills, { id: "skill-new", name: "Kubernetes", groupId: null }],
   };
 
   it("lists an entry tailoring passed over, and adds it as the profile has it", async () => {

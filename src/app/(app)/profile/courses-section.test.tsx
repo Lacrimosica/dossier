@@ -55,6 +55,8 @@ function Harness({ courses = [bootcamp, workshop] }: { courses?: CourseItem[] })
     languages: [],
     interests: [],
     experience: [],
+    skillGroups: [],
+    skillTracks: [],
     experienceGroups: [],
     projects: [],
     education: [],

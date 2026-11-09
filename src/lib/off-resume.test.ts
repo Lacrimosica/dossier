@@ -69,19 +69,19 @@ describe("offResume", () => {
       if (entry.id === "interests") return { ...entry, text: "" };
       return entry;
     });
-    const items = offResume({ ...profile, skills: [{ id: "s1", name: "Figma" }, { id: "s2", name: "Prototyping" }, { id: "s3", name: "Go" }] }, units, [], ENGLISH_LABELS);
+    const items = offResume({ ...profile, skills: [{ id: "s1", name: "Figma", groupId: null }, { id: "s2", name: "Prototyping", groupId: null }, { id: "s3", name: "Go", groupId: null }] }, units, [], ENGLISH_LABELS);
     expect(keys(items)).toEqual(["skill:s3", "language:language-2", "language:language-3", ...profile.interests.map((interest) => `interest:${interest}`)]);
   });
 
   it("doesn't mistake one skill for a longer one", () => {
     const units = complete().map((entry) => (entry.id === "skills" ? { ...entry, text: "Google Analytics · C++" } : entry));
-    const items = offResume({ ...profile, skills: [{ id: "s1", name: "Go" }, { id: "s2", name: "C" }] }, units, [], ENGLISH_LABELS);
+    const items = offResume({ ...profile, skills: [{ id: "s1", name: "Go", groupId: null }, { id: "s2", name: "C", groupId: null }] }, units, [], ENGLISH_LABELS);
     expect(keys(items)).toEqual(["skill:s1", "skill:s2"]);
   });
 
   it("keeps a skill with a comma in its name whole", () => {
     const units = complete().map((entry) => (entry.id === "skills" ? { ...entry, text: "HTML, CSS · Figma" } : entry));
-    expect(offResume({ ...profile, skills: [{ id: "s1", name: "HTML, CSS" }] }, units, [], ENGLISH_LABELS)).toEqual([]);
+    expect(offResume({ ...profile, skills: [{ id: "s1", name: "HTML, CSS", groupId: null }] }, units, [], ENGLISH_LABELS)).toEqual([]);
   });
 
   it("doesn't offer the items of a section left out whole", () => {
@@ -141,7 +141,7 @@ describe("addToResume", () => {
   });
 
   it("adds a skill to the end of the line", () => {
-    const { units, changed } = add([{ id: "skills", label: "Skills", text: "Figma" }], { ...profile, skills: [{ id: "s", name: "Figma" }, { id: "t", name: "Go" }] }, "skill:t");
+    const { units, changed } = add([{ id: "skills", label: "Skills", text: "Figma" }], { ...profile, skills: [{ id: "s", name: "Figma", groupId: null }, { id: "t", name: "Go", groupId: null }] }, "skill:t");
     expect(units[0].text).toBe("Figma · Go");
     expect(changed).toBe("skills");
   });
@@ -150,7 +150,7 @@ describe("addToResume", () => {
     const from = { ...profile, interests: ["Bouldering"] };
     const { units } = add([{ id: "interests", label: "Interests", text: " " }], from, "interest:Bouldering");
     expect(units[0].text).toBe("Bouldering");
-    const made = add([unit("summary"), unit("interests")], { ...profile, skills: [{ id: "s", name: "Go" }] }, "skill:s");
+    const made = add([unit("summary"), unit("interests")], { ...profile, skills: [{ id: "s", name: "Go", groupId: null }] }, "skill:s");
     expect(made.units[1]).toEqual({ id: "skills", label: "Skills", text: "Go" });
   });
 });

@@ -6,7 +6,23 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { toast } from "@/components/toast";
 import type { ProfileData } from "@/lib/profile";
 
-import { addLanguage, addSkill, removeLanguage, removeSkill, saveInterests, setLanguageLevel } from "./actions";
+import {
+  addLanguage,
+  addSkill,
+  createSkillGroup,
+  createSkillTrack,
+  removeLanguage,
+  removeSkill,
+  removeSkillGroup,
+  removeSkillTrack,
+  renameSkillGroup,
+  reorderSkillGroups,
+  restoreSkillGroup,
+  saveInterests,
+  setLanguageLevel,
+  setSkillGroupTrack,
+  setSkillsGroup,
+} from "./actions";
 import { SkillsSection } from "./skills-section";
 
 vi.mock("./actions", () => ({
@@ -16,6 +32,16 @@ vi.mock("./actions", () => ({
   setLanguageLevel: vi.fn(),
   removeLanguage: vi.fn(),
   saveInterests: vi.fn(),
+  createSkillGroup: vi.fn(),
+  renameSkillGroup: vi.fn(async () => ({ ok: true, data: null })),
+  removeSkillGroup: vi.fn(),
+  restoreSkillGroup: vi.fn(),
+  reorderSkillGroups: vi.fn(async () => ({ ok: true, data: null })),
+  setSkillsGroup: vi.fn(async () => ({ ok: true, data: null })),
+  createSkillTrack: vi.fn(),
+  renameSkillTrack: vi.fn(async () => ({ ok: true, data: null })),
+  removeSkillTrack: vi.fn(async () => ({ ok: true, data: null })),
+  setSkillGroupTrack: vi.fn(async () => ({ ok: true, data: null })),
 }));
 vi.mock("@/components/toast", () => ({ toast: vi.fn() }));
 
@@ -23,8 +49,8 @@ const span = { startYear: null, startMonth: null, endYear: null, endMonth: null,
 const profile = (): ProfileData => ({
   basics: {} as ProfileData["basics"],
   skills: [
-    { id: "s1", name: "Figma" },
-    { id: "s2", name: "User research" },
+    { id: "s1", name: "Figma", groupId: null },
+    { id: "s2", name: "User research", groupId: null },
   ],
   languages: [{ id: "l1", code: "nl", name: "Dutch", level: "NATIVE" }],
   interests: ["Chess", "Cycling", "Sourdough baking"],
@@ -32,6 +58,8 @@ const profile = (): ProfileData => ({
     { id: "e1", role: "A", company: "", location: "", bullets: "", skillIds: ["s1", "s2"], groupId: null, careerBreak: false, ...span },
     { id: "e2", role: "B", company: "", location: "", bullets: "", skillIds: ["s1"], groupId: null, careerBreak: false, ...span },
   ],
+  skillGroups: [],
+  skillTracks: [],
   experienceGroups: [],
   projects: [],
   education: [],
@@ -43,8 +71,8 @@ const profile = (): ProfileData => ({
 });
 
 let latest: ProfileData;
-function Harness() {
-  const [state, setState] = useState(profile);
+function Harness({ start = profile() }: { start?: ProfileData }) {
+  const [state, setState] = useState(start);
   useEffect(() => {
     latest = state;
   });
@@ -67,10 +95,10 @@ describe("Skills", () => {
 
   it("adds a skill with Enter", async () => {
     const user = userEvent.setup();
-    vi.mocked(addSkill).mockResolvedValue({ ok: true, data: { added: true, skill: { id: "s3", name: "Accessibility" } } });
+    vi.mocked(addSkill).mockResolvedValue({ ok: true, data: { added: true, skill: { id: "s3", name: "Accessibility", groupId: null } } });
     render(<Harness />);
     await user.type(screen.getByLabelText("Add a skill"), "Accessibility{Enter}");
-    expect(addSkill).toHaveBeenCalledWith({ name: "Accessibility" });
+    expect(addSkill).toHaveBeenCalledWith({ name: "Accessibility", groupId: null });
     expect(await screen.findByText("Accessibility")).toBeInTheDocument();
     expect(screen.getByLabelText("Add a skill")).toHaveValue("");
     // No roles use it yet, so no count.
@@ -206,5 +234,168 @@ describe("Interests", () => {
     await waitFor(() => expect(latest.interests).toEqual(["Cycling", "Sourdough baking"]));
     expect(screen.getByLabelText("Add an interest")).toHaveValue("Chess");
     expect(toast).toHaveBeenCalledWith("Something went wrong on the server. Please try again.");
+  });
+});
+
+describe("skill groups and fields", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  const sorted = (): ProfileData => ({
+    ...profile(),
+    skills: [
+      { id: "s1", name: "Figma", groupId: "g1" },
+      { id: "s2", name: "User research", groupId: "g2" },
+      { id: "s3", name: "Writing", groupId: null },
+    ],
+    skillGroups: [
+      { id: "g1", name: "Design", trackId: "t1" },
+      { id: "g2", name: "Research", trackId: "t2" },
+    ],
+    skillTracks: [
+      { id: "t1", name: "Tech" },
+      { id: "t2", name: "Terzo settore" },
+    ],
+  });
+
+  it("looks as it did without groups, apart from Add a group, and has no filter or Organize", () => {
+    render(<Harness />);
+    expect(screen.getByRole("list", { name: "Your skills" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Add a group" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Organize" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Show skills in field" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Add the skill to")).not.toBeInTheDocument();
+  });
+
+  it("shows skills under their groups, with counts, and closes a group", async () => {
+    const user = userEvent.setup();
+    render(<Harness start={sorted()} />);
+    expect(within(screen.getByRole("list", { name: "Skills in Design" })).getByText("Figma")).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "Skills in Not in a group" })).getByText("Writing")).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Your skills" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Design\s*1/, expanded: true }));
+    expect(screen.queryByRole("list", { name: "Skills in Design" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Design\s*1/, expanded: false })).toBeInTheDocument();
+  });
+
+  it("filters by field, leaving out other fields and what's ungrouped", async () => {
+    const user = userEvent.setup();
+    render(<Harness start={sorted()} />);
+    const filter = screen.getByRole("group", { name: "Show skills in field" });
+    expect(within(filter).getByRole("button", { name: "All", pressed: true })).toBeInTheDocument();
+
+    await user.click(within(filter).getByRole("button", { name: "Tech" }));
+    expect(screen.getByRole("list", { name: "Skills in Design" })).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Skills in Research" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Skills in Not in a group" })).not.toBeInTheDocument();
+
+    await user.click(within(filter).getByRole("button", { name: "All" }));
+    expect(screen.getByRole("list", { name: "Skills in Research" })).toBeInTheDocument();
+  });
+
+  it("adds a new skill to the group chosen", async () => {
+    const user = userEvent.setup();
+    vi.mocked(addSkill).mockResolvedValue({ ok: true, data: { added: true, skill: { id: "s4", name: "Sketch", groupId: "g1" } } });
+    render(<Harness start={sorted()} />);
+    await user.selectOptions(screen.getByLabelText("Add the skill to"), "g1");
+    await user.type(screen.getByLabelText("Add a skill"), "Sketch{Enter}");
+    expect(addSkill).toHaveBeenCalledWith({ name: "Sketch", groupId: "g1" });
+    expect(await within(screen.getByRole("list", { name: "Skills in Design" })).findByText("Sketch")).toBeInTheDocument();
+  });
+
+  it("makes the first group and goes straight to organizing, with its name in focus", async () => {
+    const user = userEvent.setup();
+    vi.mocked(createSkillGroup).mockResolvedValue({ ok: true, data: { id: "g1", name: "", trackId: null } });
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "Add a group" }));
+    expect(await screen.findByLabelText("Group name")).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Done" })).toBeInTheDocument();
+  });
+
+  it("moves several ticked skills together, then clears the ticks", async () => {
+    const user = userEvent.setup();
+    const start = sorted();
+    start.skills = start.skills.map((skill) => ({ ...skill, groupId: null }));
+    render(<Harness start={start} />);
+    await user.click(screen.getByRole("button", { name: "Organize" }));
+    expect(screen.getByLabelText("Move selected skills to")).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Figma" }));
+    await user.click(screen.getByRole("button", { name: "Writing" }));
+    expect(screen.getByText("2 selected")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Move selected skills to"), "g2");
+
+    expect(setSkillsGroup).toHaveBeenCalledWith({ ids: ["s1", "s3"], groupId: "g2" });
+    expect(latest.skills.map((skill) => skill.groupId)).toEqual(["g2", null, "g2"]);
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("Moved 2 skills to “Research”."));
+    expect(screen.getByLabelText("Move selected skills to")).toBeDisabled();
+  });
+
+  it("puts skills back and keeps them ticked when the move fails", async () => {
+    const user = userEvent.setup();
+    vi.mocked(setSkillsGroup).mockResolvedValueOnce({ ok: false, error: "No luck." });
+    render(<Harness start={sorted()} />);
+    await user.click(screen.getByRole("button", { name: "Organize" }));
+    await user.click(screen.getByRole("button", { name: "Figma" }));
+    await user.selectOptions(screen.getByLabelText("Move selected skills to"), "g2");
+    await waitFor(() => expect(toast).toHaveBeenCalledWith("No luck."));
+    expect(latest.skills[0].groupId).toBe("g1");
+    expect(screen.getByText("1 selected")).toBeInTheDocument();
+  });
+
+  it("renames, reorders and gives a group a field", async () => {
+    const user = userEvent.setup();
+    render(<Harness start={sorted()} />);
+    await user.click(screen.getByRole("button", { name: "Organize" }));
+    const design = screen.getByRole("region", { name: "Group: Design" });
+
+    await user.selectOptions(within(design).getByLabelText("Field"), "");
+    expect(setSkillGroupTrack).toHaveBeenCalledWith({ id: "g1", trackId: null });
+
+    await user.click(within(design).getByRole("button", { name: "Move the group “Design” down" }));
+    expect(reorderSkillGroups).toHaveBeenCalledWith({ ids: ["g2", "g1"] });
+
+    const name = within(screen.getByRole("region", { name: "Group: Design" })).getByLabelText("Group name");
+    await user.type(name, " tools");
+    await user.tab();
+    await waitFor(() => expect(renameSkillGroup).toHaveBeenCalledWith({ id: "g1", name: "Design tools" }));
+  });
+
+  it("removes a group, keeps its skills, and Undo puts them back", async () => {
+    const user = userEvent.setup();
+    vi.mocked(removeSkillGroup).mockResolvedValue({ ok: true, data: ["s1"] });
+    vi.mocked(restoreSkillGroup).mockResolvedValue({ ok: true, data: { group: { id: "g1", name: "Design", trackId: "t1" }, skillIds: ["s1"] } });
+    render(<Harness start={sorted()} />);
+    await user.click(screen.getByRole("button", { name: "Organize" }));
+    await user.click(within(screen.getByRole("region", { name: "Group: Design" })).getByRole("button", { name: "Remove group" }));
+
+    expect(latest.skills.find((skill) => skill.id === "s1")?.groupId).toBeNull();
+    await waitFor(() => expect(toast).toHaveBeenCalled());
+    const [message, options] = vi.mocked(toast).mock.calls[0];
+    expect(message).toBe("Removed the group “Design”. Its skills are still in your profile.");
+
+    await options?.action?.onClick();
+    expect(restoreSkillGroup).toHaveBeenCalledWith({ id: "g1", name: "Design", trackId: "t1", skillIds: ["s1"], index: 0 });
+    await waitFor(() => expect(latest.skillGroups.map((group) => group.id)).toEqual(["g1", "g2"]));
+    expect(latest.skills.find((skill) => skill.id === "s1")?.groupId).toBe("g1");
+  });
+
+  it("adds a field, and removing one keeps its groups and resets the filter", async () => {
+    const user = userEvent.setup();
+    vi.mocked(createSkillTrack).mockResolvedValue({ ok: true, data: { id: "t3", name: "" } });
+    render(<Harness start={sorted()} />);
+    await user.click(within(screen.getByRole("group", { name: "Show skills in field" })).getByRole("button", { name: "Tech" }));
+    await user.click(screen.getByRole("button", { name: "Organize" }));
+
+    await user.click(screen.getByRole("button", { name: "Add a field" }));
+    await waitFor(() => expect(latest.skillTracks).toHaveLength(3));
+
+    await user.click(screen.getByRole("button", { name: "Remove the field “Tech”" }));
+    expect(removeSkillTrack).toHaveBeenCalledWith({ id: "t1" });
+    expect(latest.skillGroups[0]).toEqual({ id: "g1", name: "Design", trackId: null });
+
+    await user.click(screen.getByRole("button", { name: "Done" }));
+    expect(within(screen.getByRole("group", { name: "Show skills in field" })).getByRole("button", { name: "All", pressed: true })).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Skills in Research" })).toBeInTheDocument();
   });
 });

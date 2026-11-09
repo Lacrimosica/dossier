@@ -79,12 +79,14 @@ function Harness({
   const [state, setState] = useState<ProfileData>({
     basics: {} as ProfileData["basics"],
     skills: [
-      { id: "s1", name: "Design systems" },
-      { id: "s2", name: "Figma" },
+      { id: "s1", name: "Design systems", groupId: null },
+      { id: "s2", name: "Figma", groupId: null },
     ],
     languages: [],
     interests: [],
     experience,
+    skillGroups: [],
+    skillTracks: [],
     experienceGroups: groups,
     projects: [],
     education: [],
@@ -180,7 +182,7 @@ describe("ExperienceSection", () => {
 
   it("shows the empty state", () => {
     function Empty() {
-      const [state, setState] = useState<ProfileData>({ basics: {} as ProfileData["basics"], skills: [], languages: [], interests: [], experience: [], experienceGroups: [], projects: [], education: [], courses: [], publications: [], references: [], facts: [], photo: null });
+      const [state, setState] = useState<ProfileData>({ basics: {} as ProfileData["basics"], skills: [], languages: [], interests: [], experience: [], skillGroups: [], skillTracks: [], experienceGroups: [], projects: [], education: [], courses: [], publications: [], references: [], facts: [], photo: null });
       return <ExperienceSection order="date" profile={state} update={(change) => setState(change)} />;
     }
     render(<Empty />);
@@ -213,12 +215,16 @@ describe("year field", () => {
 describe("skills used in a role", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("shows every profile skill as a toggle, with how many are attached", async () => {
+  it("shows only what's attached, with how many, until Browse all is opened", async () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.click(header(/Senior Product Designer/));
     const group = screen.getByRole("group", { name: "Skills you used here" });
     expect(group).toHaveTextContent("1 of 2 attached");
+    expect(within(screen.getByRole("list", { name: "Skills attached to this role" })).getByText("Design systems")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Figma" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Browse all 2 skills", expanded: false }));
     expect(screen.getByRole("button", { name: "Design systems", pressed: true })).toHaveTextContent("✓ Design systems");
     expect(screen.getByRole("button", { name: "Figma", pressed: false })).toBeInTheDocument();
   });
@@ -227,23 +233,62 @@ describe("skills used in a role", () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.click(header(/Senior Product Designer/));
+    await user.click(screen.getByRole("button", { name: "Browse all 2 skills" }));
     await user.click(screen.getByRole("button", { name: "Figma" }));
     expect(setExperienceSkill).toHaveBeenCalledWith({ experienceId: "e1", skillId: "s2", attached: true });
     expect(latest.experience[0].skillIds).toEqual(["s1", "s2"]);
     expect(screen.getByRole("group", { name: "Skills you used here" })).toHaveTextContent("2 of 2 attached");
 
-    await user.click(screen.getByRole("button", { name: "Design systems" }));
+    await user.click(screen.getByRole("button", { name: "Remove Design systems from this role" }));
     expect(setExperienceSkill).toHaveBeenLastCalledWith({ experienceId: "e1", skillId: "s1", attached: false });
     await new Promise((resolve) => setTimeout(resolve, 600));
     expect(saveExperience).not.toHaveBeenCalled();
   });
 
-  it("adds a new skill to the profile and attaches it in one step", async () => {
+  it("offers a skill the bullets name, whole, and attaches it in one click", async () => {
     const user = userEvent.setup();
-    vi.mocked(attachNewSkill).mockResolvedValue({ ok: true, data: { added: true, skill: { id: "s3", name: "Accessibility" } } });
     render(<Harness />);
     await user.click(header(/Senior Product Designer/));
-    await user.type(screen.getByLabelText("Add a new skill to this role"), "Accessibility{Enter}");
+    expect(screen.queryByRole("group", { name: "Mentioned in this role's text" })).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText("What you did"), " in figma");
+    const mentioned = await screen.findByRole("group", { name: "Mentioned in this role's text" });
+    await user.click(within(mentioned).getByRole("button", { name: "Figma" }));
+    expect(setExperienceSkill).toHaveBeenCalledWith({ experienceId: "e1", skillId: "s2", attached: true });
+    expect(screen.queryByRole("group", { name: "Mentioned in this role's text" })).not.toBeInTheDocument();
+  });
+
+  it("treats part of a name as a search: Enter goes to the matches, and a click attaches", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(header(/Senior Product Designer/));
+    await user.type(screen.getByLabelText("Find or add a skill for this role"), "fig{Enter}");
+    expect(attachNewSkill).not.toHaveBeenCalled();
+    expect(setExperienceSkill).not.toHaveBeenCalled();
+    const match = within(screen.getByRole("group", { name: "Matching skills" })).getByRole("button", { name: "Figma" });
+    expect(match).toHaveFocus();
+
+    await user.keyboard("{Enter}");
+    expect(setExperienceSkill).toHaveBeenCalledWith({ experienceId: "e1", skillId: "s2", attached: true });
+    expect(screen.getByLabelText("Find or add a skill for this role")).toHaveValue("");
+  });
+
+  it("can still add a new skill whose name is part of another's", async () => {
+    const user = userEvent.setup();
+    vi.mocked(attachNewSkill).mockResolvedValue({ ok: true, data: { added: true, skill: { id: "s3", name: "Fig", groupId: null } } });
+    render(<Harness />);
+    await user.click(header(/Senior Product Designer/));
+    await user.type(screen.getByLabelText("Find or add a skill for this role"), "Fig");
+    await user.click(screen.getByRole("button", { name: "Add “Fig” as a new skill" }));
+    expect(attachNewSkill).toHaveBeenCalledWith({ experienceId: "e1", name: "Fig" });
+  });
+
+  it("adds a new skill to the profile and attaches it in one step", async () => {
+    const user = userEvent.setup();
+    vi.mocked(attachNewSkill).mockResolvedValue({ ok: true, data: { added: true, skill: { id: "s3", name: "Accessibility", groupId: null } } });
+    render(<Harness />);
+    await user.click(header(/Senior Product Designer/));
+    await user.type(screen.getByLabelText("Find or add a skill for this role"), "Accessibility{Enter}");
     expect(attachNewSkill).toHaveBeenCalledWith({ experienceId: "e1", name: "Accessibility" });
     await waitFor(() => expect(latest.skills.map((skill) => skill.name)).toContain("Accessibility"));
     expect(latest.experience[0].skillIds).toEqual(["s1", "s3"]);
@@ -253,7 +298,7 @@ describe("skills used in a role", () => {
     const user = userEvent.setup();
     render(<Harness />);
     await user.click(header(/Senior Product Designer/));
-    await user.type(screen.getByLabelText("Add a new skill to this role"), "figma{Enter}");
+    await user.type(screen.getByLabelText("Find or add a skill for this role"), "figma{Enter}");
     expect(attachNewSkill).not.toHaveBeenCalled();
     expect(setExperienceSkill).toHaveBeenCalledWith({ experienceId: "e1", skillId: "s2", attached: true });
   });

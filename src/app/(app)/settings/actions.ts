@@ -262,6 +262,8 @@ export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }
     await tx.entryGroup.deleteMany();
     await tx.project.deleteMany();
     await tx.skill.deleteMany();
+    await tx.skillGroup.deleteMany();
+    await tx.skillTrack.deleteMany();
     await tx.language.deleteMany();
     await tx.education.deleteMany();
     await tx.publication.deleteMany();

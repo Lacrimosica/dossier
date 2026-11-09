@@ -352,6 +352,7 @@ export function ExperienceSection({
             entry={entry}
             noun="role"
             skills={profile.skills}
+            groups={profile.skillGroups}
             update={update}
             setLinks={(change) =>
               update((current) => ({

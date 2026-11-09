@@ -40,12 +40,14 @@ function Harness() {
   const [state, setState] = useState<ProfileData>({
     basics: {} as ProfileData["basics"],
     skills: [
-      { id: "s1", name: "Python" },
-      { id: "s2", name: "SQL" },
+      { id: "s1", name: "Python", groupId: null },
+      { id: "s2", name: "SQL", groupId: null },
     ],
     languages: [],
     interests: [],
     experience: [],
+    skillGroups: [],
+    skillTracks: [],
     experienceGroups: [],
     projects: [churn, thesis],
     education: [],
@@ -104,15 +106,16 @@ describe("ProjectsSection (PRO-13)", () => {
 
   it("attaches skills, and adds a new one to the profile in one step", async () => {
     const user = userEvent.setup();
-    vi.mocked(attachNewProjectSkill).mockResolvedValue({ ok: true, data: { added: true, skill: { id: "s3", name: "pandas" } } });
+    vi.mocked(attachNewProjectSkill).mockResolvedValue({ ok: true, data: { added: true, skill: { id: "s3", name: "pandas", groupId: null } } });
     render(<Harness />);
     await user.click(header(/Churn predictor/));
     expect(screen.getByRole("group", { name: "Skills you used here" })).toHaveTextContent("1 of 2 attached");
+    await user.click(screen.getByRole("button", { name: "Browse all 2 skills" }));
     await user.click(screen.getByRole("button", { name: "SQL" }));
     expect(setProjectSkill).toHaveBeenCalledWith({ projectId: "p1", skillId: "s2", attached: true });
     expect(latest.projects[0].skillIds).toEqual(["s1", "s2"]);
 
-    await user.type(screen.getByLabelText("Add a new skill to this project"), "pandas{Enter}");
+    await user.type(screen.getByLabelText("Find or add a skill for this project"), "pandas{Enter}");
     expect(attachNewProjectSkill).toHaveBeenCalledWith({ projectId: "p1", name: "pandas" });
     await waitFor(() => expect(latest.skills.map((skill) => skill.name)).toContain("pandas"));
     expect(latest.projects[0].skillIds).toEqual(["s1", "s2", "s3"]);

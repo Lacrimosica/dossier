@@ -60,7 +60,7 @@ export function demoProfile(): ProfileData {
       summary: basics.summary,
       birthOnResumes: birthOnResumes as BirthOnResumes,
     },
-    skills: skills.map((name) => ({ id: skillId(name), name })),
+    skills: skills.map((name) => ({ id: skillId(name), name, groupId: null })),
     languages: languages.map(({ name, level }, index) => ({
       id: `language-${index + 1}`,
       code: languageCode(name),
@@ -79,6 +79,8 @@ export function demoProfile(): ProfileData {
       groupId: null,
       careerBreak: false,
     })),
+    skillGroups: [],
+    skillTracks: [],
     experienceGroups: [],
     projects: projects.map((entry) => ({
       id: entry.id,

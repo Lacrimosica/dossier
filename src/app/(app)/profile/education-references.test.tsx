@@ -34,6 +34,8 @@ const profile: ProfileData = {
   languages: [],
   interests: [],
   experience: [],
+  skillGroups: [],
+  skillTracks: [],
   experienceGroups: [],
   projects: [],
   education: [

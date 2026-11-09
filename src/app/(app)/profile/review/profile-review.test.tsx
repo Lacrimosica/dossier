@@ -43,8 +43,8 @@ const profile: ProfileData = {
   education: [],
   courses: [],
   skills: [
-    { id: "js", name: "JS" },
-    { id: "javascript", name: "JavaScript" },
+    { id: "js", name: "JS", groupId: null },
+    { id: "javascript", name: "JavaScript", groupId: null },
   ],
 };
 const answer: ReviewAnswer = {

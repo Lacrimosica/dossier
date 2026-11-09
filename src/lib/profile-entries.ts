@@ -22,9 +22,10 @@ export async function firstSort(model: {
 }
 
 /** Finds a skill by name, ignoring case (citext), or creates it. */
-export async function findOrCreateSkill(name: string) {
+export async function findOrCreateSkill(name: string, groupId: string | null = null) {
   const existing = await prisma.skill.findUnique({ where: { name } });
-  if (existing) return { skill: { id: existing.id, name: existing.name }, added: false };
-  const created = await prisma.skill.create({ data: { name, sort: await nextSort(prisma.skill) } });
-  return { skill: { id: created.id, name: created.name }, added: true };
+  // A skill that's already there stays in its own group: typing its name isn't moving it.
+  if (existing) return { skill: { id: existing.id, name: existing.name, groupId: existing.groupId }, added: false };
+  const created = await prisma.skill.create({ data: { name, groupId, sort: await nextSort(prisma.skill) } });
+  return { skill: { id: created.id, name: created.name, groupId: created.groupId }, added: true };
 }

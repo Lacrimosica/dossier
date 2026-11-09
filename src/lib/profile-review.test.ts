@@ -40,6 +40,8 @@ const course = (id: string, fields: Partial<CourseItem> = {}): CourseItem => ({
 const profile = (fields: Partial<ProfileData>): ProfileData => ({
   ...demoProfile(),
   experience: [],
+  skillGroups: [],
+  skillTracks: [],
   experienceGroups: [],
   projects: [],
   education: [],
@@ -161,9 +163,9 @@ describe("buildFixes: edits", () => {
 
 describe("buildFixes: deletions, skills and the rules for every fix", () => {
   const skills = [
-    { id: "s1", name: "JavaScript" },
-    { id: "s2", name: "JS" },
-    { id: "s3", name: "React" },
+    { id: "s1", name: "JavaScript", groupId: null },
+    { id: "s2", name: "JS", groupId: null },
+    { id: "s3", name: "React", groupId: null },
   ];
 
   it("deletes entries that exist and merges skills that exist", () => {
@@ -217,7 +219,7 @@ describe("buildFixes: deletions, skills and the rules for every fix", () => {
 
 describe("rememberSkipped and fixEntryKeys", () => {
   it("keeps earlier fingerprints whose entries are all there, adds new ones once, and drops the oldest past the limit", () => {
-    const known = profile({ experience: [role("a"), role("b")], skills: [{ id: "s1", name: "JS" }] });
+    const known = profile({ experience: [role("a"), role("b")], skills: [{ id: "s1", name: "JS", groupId: null }] });
     expect(rememberSkipped(known, ["merge:experience:a,b", "merge:experience:a,gone", "delete:skills:s1", "nonsense"], ["delete:experience:a", "merge:experience:a,b"])).toEqual([
       "merge:experience:a,b",
       "delete:skills:s1",

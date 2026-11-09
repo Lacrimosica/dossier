@@ -106,6 +106,8 @@ export async function importExport(db: PrismaClient, data: DossierExport): Promi
       await tx.entryGroup.deleteMany();
       await tx.project.deleteMany();
       await tx.skill.deleteMany();
+      await tx.skillGroup.deleteMany();
+      await tx.skillTrack.deleteMany();
       await Promise.all([
         tx.profileField.deleteMany(),
         tx.language.deleteMany(),
@@ -120,7 +122,16 @@ export async function importExport(db: PrismaClient, data: DossierExport): Promi
 
       // In with the new.
       await tx.profileField.createMany({ data: profile.fields });
-      await tx.skill.createMany({ data: profile.skills });
+      await tx.skillTrack.createMany({ data: profile.skillTracks });
+      // A group whose field isn't in the file, or a skill whose group isn't, goes without one.
+      const trackIds = new Set(profile.skillTracks.map((track) => track.id));
+      await tx.skillGroup.createMany({
+        data: profile.skillGroups.map((group) => ({ ...group, trackId: group.trackId !== null && trackIds.has(group.trackId) ? group.trackId : null })),
+      });
+      const skillGroupIds = new Set(profile.skillGroups.map((group) => group.id));
+      await tx.skill.createMany({
+        data: profile.skills.map((skill) => ({ ...skill, groupId: skill.groupId !== null && skillGroupIds.has(skill.groupId) ? skill.groupId : null })),
+      });
       await tx.language.createMany({ data: importedLanguages(profile.languages) });
       await tx.entryGroup.createMany({ data: profile.groups });
       // A role whose group isn't in the file goes under the section's own heading.

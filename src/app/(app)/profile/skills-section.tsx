@@ -1,10 +1,9 @@
 "use client";
 
-import { useState, type KeyboardEvent, type ReactNode } from "react";
+import { useState, type KeyboardEvent } from "react";
 
 import { toast } from "@/components/toast";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
 import { RemovableChip } from "@/components/ui/chip";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -13,126 +12,13 @@ import { LANGUAGE_LEVELS, languageLevelLabel, sameName, type ProfileData } from 
 
 import { spokenLanguage } from "@/lib/languages";
 
-import { addLanguage, addSkill, removeLanguage, removeSkill, saveInterests, setLanguageLevel } from "./actions";
+import { addLanguage, removeLanguage, saveInterests, setLanguageLevel } from "./actions";
+import { ChipCard } from "./chip-card";
 import { LanguagePicker, type PickedLanguage } from "./language-picker";
 import { useTrackSave } from "@/components/save-tracker";
+import { SkillsCard } from "./skills-card";
 
 export type UpdateProfile = (change: (profile: ProfileData) => ProfileData) => void;
-
-/** A card in the Skills & languages section: title, "{n} added", content. */
-export function ChipCard({
-  title,
-  count,
-  optional = false,
-  children,
-}: {
-  title: string;
-  count: number;
-  /** Doesn't count towards Profile strength (#216). */
-  optional?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <Card className="flex flex-col gap-4 px-7 py-6">
-      <div className="flex items-baseline justify-between">
-        <h3 className="text-lead font-medium">
-          {title}
-          {optional && <span className="font-normal text-muted"> (optional)</span>}
-        </h3>
-        <span className="text-meta text-muted">{count} added</span>
-      </div>
-      {children}
-    </Card>
-  );
-}
-
-/** Skills (PRO-3): Enter adds one, × removes it everywhere. */
-function SkillsCard({ profile, update }: { profile: ProfileData; update: UpdateProfile }) {
-  const track = useTrackSave();
-  const [draft, setDraft] = useState("");
-
-  const roleCount = (skillId: string) =>
-    profile.experience.filter((entry) => entry.skillIds.includes(skillId)).length;
-
-  async function add() {
-    const name = draft.trim();
-    if (!name) return;
-    const existing = profile.skills.find((skill) => sameName(skill.name, name));
-    if (existing) {
-      setDraft("");
-      toast(`“${existing.name}” is already in your skills.`);
-      return;
-    }
-    setDraft("");
-    const result = await track(addSkill({ name }));
-    if (!result.ok) {
-      setDraft(name);
-      toast(result.error);
-      return;
-    }
-    const { skill } = result.data;
-    update((current) =>
-      current.skills.some((entry) => entry.id === skill.id)
-        ? current
-        : { ...current, skills: [...current.skills, skill] },
-    );
-  }
-
-  async function remove(id: string) {
-    const before = profile;
-    // Removing a skill detaches it from every role too (PRO-3).
-    update((current) => ({
-      ...current,
-      skills: current.skills.filter((skill) => skill.id !== id),
-      experience: current.experience.map((entry) => ({
-        ...entry,
-        skillIds: entry.skillIds.filter((skillId) => skillId !== id),
-      })),
-    }));
-    const result = await track(removeSkill({ id }));
-    if (!result.ok) {
-      update(() => before);
-      toast(result.error);
-    }
-  }
-
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key !== "Enter") return;
-    event.preventDefault();
-    void add();
-  };
-
-  return (
-    <ChipCard title="Skills" count={profile.skills.length}>
-      {profile.skills.length > 0 && (
-        <ul className="flex flex-wrap gap-2" aria-label="Your skills">
-          {profile.skills.map((skill) => {
-            const roles = roleCount(skill.id);
-            return (
-              <li key={skill.id}>
-                <RemovableChip
-                  meta={roles > 0 ? `${roles} ${roles === 1 ? "role" : "roles"}` : undefined}
-                  removeLabel={`Remove ${skill.name}`}
-                  onRemove={() => void remove(skill.id)}
-                >
-                  {skill.name}
-                </RemovableChip>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-      <Input
-        aria-label="Add a skill"
-        placeholder="e.g. Accessibility"
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
-        onKeyDown={onKeyDown}
-        enterKeyHint="done"
-      />
-    </ChipCard>
-  );
-}
 
 function LevelOptions() {
   return LANGUAGE_LEVELS.map(({ value, label }) => (

@@ -18,9 +18,11 @@ export async function loadProfileName(): Promise<string> {
  * publications and experience groups are always in the order set by hand (#218).
  */
 export async function loadProfile(): Promise<ProfileData> {
-  const [fields, skills, languages, experience, groups, projects, education, courses, publications, references, facts, settings] = await Promise.all([
+  const [fields, skills, skillGroups, skillTracks, languages, experience, groups, projects, education, courses, publications, references, facts, settings] = await Promise.all([
     prisma.profileField.findMany(),
     prisma.skill.findMany({ orderBy: [{ sort: "asc" }, { createdAt: "asc" }] }),
+    prisma.skillGroup.findMany({ orderBy: [{ sort: "asc" }, { createdAt: "asc" }] }),
+    prisma.skillTrack.findMany({ orderBy: [{ sort: "asc" }, { createdAt: "asc" }] }),
     prisma.language.findMany({ orderBy: [{ sort: "asc" }, { createdAt: "asc" }] }),
     prisma.experience.findMany({ include: { skills: { select: { skillId: true } } } }),
     prisma.entryGroup.findMany({ where: { section: GroupSection.EXPERIENCE }, orderBy: [{ sort: "asc" }, { createdAt: "asc" }] }),
@@ -36,7 +38,9 @@ export async function loadProfile(): Promise<ProfileData> {
   return {
     basics: basicsFromFields(fields),
     photo: photoFromFields(fields),
-    skills: skills.map(({ id, name }) => ({ id, name })),
+    skills: skills.map(({ id, name, groupId }) => ({ id, name, groupId })),
+    skillGroups: skillGroups.map(({ id, name, trackId }) => ({ id, name, trackId })),
+    skillTracks: skillTracks.map(({ id, name }) => ({ id, name })),
     languages: languages.map(({ id, code, name, level }) => ({ id, code, name, level })),
     interests: interestsFromValue(fields.find((field) => field.key === INTERESTS_KEY)?.value),
     experience: inEntryOrder(experience, settings.experienceOrder).map((entry) => ({

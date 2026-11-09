@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 import { docxWith } from "../src/test/resume-files";
 
-import { resetData } from "./support";
+import { entryCards, resetData } from "./support";
 
 // Importing a profile from a resume file (E4-10), with the fake AI server:
 // reading, the preview, merging and replacing.
@@ -74,7 +74,7 @@ test("replaces the profile after asking", async ({ page }) => {
   await page.getByRole("alertdialog").getByRole("button", { name: "Replace my profile" }).click();
   await expect(page).toHaveURL("/profile");
   await page.goto("/profile?section=experience");
-  await expect(page.locator("button[aria-expanded]")).toHaveCount(1);
+  await expect(entryCards(page)).toHaveCount(1);
   await expect(page.getByRole("button", { name: /^Design Lead.*Acme Payments/, expanded: false })).toBeVisible();
 });
 

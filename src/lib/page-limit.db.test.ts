@@ -50,6 +50,8 @@ describe("nextCut (E10-10)", () => {
     // Studio Brik (e3), the oldest, leads under its own group; Northwind (e1) and Fieldnote (e2) follow under another.
     const grouped = {
       ...profile,
+      skillGroups: [],
+      skillTracks: [],
       experienceGroups: [{ id: "nonprofit", name: "Non-profit" }, { id: "tech", name: "Tech" }],
       experience: profile.experience.map((role) => ({ ...role, groupId: role.id === "e3" ? "nonprofit" : "tech" })),
     };
