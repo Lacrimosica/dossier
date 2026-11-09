@@ -1427,11 +1427,22 @@ describe("To profile on the other parts of a resume (.scratch/profile-backprop)"
     expect(addToProfile).toHaveBeenCalledWith({ id: "app-1", keys: ["interest:bouldering"], confirmed: [], levels: {} });
   });
 
-  it("offers interests in another language to the profile chat", async () => {
+  it("in another language, offers interests to the profile chat only when there are more than the profile has", async () => {
     const user = userEvent.setup();
-    render(<ApplicationView {...props} application={{ ...props.application, language: "Italian" }} resume={withText("interests", "Escursionismo")} />);
+    const italian = { ...props.application, language: "Italian" };
+    const translated = props.profile.interests.map((_, index) => `Interesse ${index}`);
+    const { unmount } = render(<ApplicationView {...props} application={italian} resume={withText("interests", translated.join(" · "))} />);
+    expect(screen.queryByRole("button", { name: "Save the Interests to your profile" })).not.toBeInTheDocument();
+    unmount();
+
+    render(<ApplicationView {...props} application={italian} resume={withText("interests", [...translated, "Arrampicata"].join(" · "))} />);
     await user.click(screen.getByRole("button", { name: "Save the Interests to your profile" }));
     expect(await screen.findByRole("link", { name: "Add with the profile chat" })).toHaveAttribute("href", "/profile?chat=app-1&from=interests");
+  });
+
+  it("leaves a summary in another language alone, since a translation always differs", () => {
+    render(<ApplicationView {...props} application={{ ...props.application, language: "Italian" }} resume={withText("summary", "Designer per la sanità.")} />);
+    expect(screen.queryByRole("button", { name: "Save the Summary to your profile" })).not.toBeInTheDocument();
   });
 
   it("shows on the summary only when it differs from the profile's", async () => {

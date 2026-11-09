@@ -60,8 +60,9 @@ type Pick = { ticked: boolean; confirmed: boolean; level: LanguageLevel | "" };
  * ticked, added with Add to profile's checks (addToProfile). A language whose
  * level the resume doesn't say asks for one; in strict mode, what the fact
  * guard marked asks "This is right" first. Interests are words, not names, so
- * a resume in another language than the profile sends them to the profile
- * chat instead.
+ * on a resume in another language they're translations that can't be matched:
+ * when there are more than the profile has, the profile chat sorts out which
+ * are new.
  */
 export function SaveListDialog({
   applicationId,
@@ -100,7 +101,7 @@ export function SaveListDialog({
     return (
       <Frame
         title={`Save ${name} to your profile`}
-        description="This resume isn't in your profile's language, so its interests would read oddly next to the rest. The profile chat can add them in your profile's language."
+        description="This resume lists more interests than your profile, in another language, so they can't be matched word for word. The profile chat can add the new ones in your profile's language and skip what you have already."
         footer={
           <Link href={chatHref(applicationId, unit.id)} className={buttonClassName("primary", "sm")}>
             Add with the profile chat
@@ -174,15 +175,15 @@ const marksIn = (text: string, marked: readonly string[] = []) => marked.filter(
  * "To profile" on a tailored resume's headline or summary
  * (.scratch/profile-backprop): its text, to edit, replaces the profile's,
  * which is shown for comparison. The toast offers Undo. In strict mode a text
- * that still has a word the fact guard marked needs "This is right" first. A
- * resume in another language than the profile offers the profile chat too.
+ * that still has a word the fact guard marked needs "This is right" first.
+ * Only offered on a resume in the profile's language, since a translation
+ * always differs.
  */
 export function SaveTextDialog({
   applicationId,
   unit,
   current,
   strict,
-  sameLanguage,
   onClose,
 }: {
   applicationId: string;
@@ -190,7 +191,6 @@ export function SaveTextDialog({
   /** The profile's own headline or summary. */
   current: string;
   strict: boolean;
-  sameLanguage: boolean;
   onClose: () => void;
 }) {
   const [text, setText] = useState(unit.text);
@@ -223,22 +223,12 @@ export function SaveTextDialog({
       title={`Save the ${field} to your profile`}
       description={`This replaces your profile's ${field}, so every new resume starts from it. Edit it first if it's written just for this job.`}
       footer={
-        <>
-          <Button size="sm" variant={sameLanguage ? "primary" : "secondary"} onClick={() => void save()} disabled={saving || !text.trim() || unsure}>
-            {sameLanguage ? "Save to profile" : "Save as written"}
-          </Button>
-          {!sameLanguage && (
-            <Link href={chatHref(applicationId, field)} className={buttonClassName("primary", "sm")}>
-              Add with the profile chat
-            </Link>
-          )}
-        </>
+        <Button size="sm" onClick={() => void save()} disabled={saving || !text.trim() || unsure}>
+          Save to profile
+        </Button>
       }
       onClose={onClose}
     >
-      {!sameLanguage && (
-        <p className="rounded-control bg-track px-3 py-2 text-meta">This resume isn&apos;t in your profile&apos;s language. The profile chat can write it in your profile&apos;s language, or you can save it as written here.</p>
-      )}
       <textarea
         data-private
         aria-label={`The ${field} to save`}

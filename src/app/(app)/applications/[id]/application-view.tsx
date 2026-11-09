@@ -631,17 +631,20 @@ export function ApplicationView({
   /**
    * What "To profile" does on a resume unit, or nothing when there's nothing
    * to save: a role's or project's points; what a Skills, Languages or
-   * Interests line has that the profile doesn't (interests in another language
-   * go to the profile chat); a headline or summary that differs from the profile's.
+   * Interests line has that the profile doesn't; a headline or summary that
+   * differs from the profile's. A resume in another language than the profile
+   * holds translations, which always differ: then interests go to the profile
+   * chat only when there are more of them than the profile has, and the
+   * headline and summary offer nothing.
    */
   const toProfile = (unit: Unit): (() => void) | undefined => {
     if (inProfile(unit.id)) return () => setPointsOf(unit);
     if (isListUnit(unit.id)) {
       const some = notInProfile.some((item) => item.key.startsWith(LIST_UNITS[unit.id as keyof typeof LIST_UNITS]));
-      const viaChat = unit.id === "interests" && !sameLanguage && unit.text.trim() !== "";
+      const viaChat = unit.id === "interests" && !sameLanguage && unit.text.split(/[·•|;\n]/).filter((part) => part.trim()).length > profile.interests.length;
       return some || viaChat ? () => setSectionOf(unit) : undefined;
     }
-    if (isTextUnit(unit.id) && unit.text.trim() && unit.text.trim() !== profile.basics[unit.id].trim()) return () => setSectionOf(unit);
+    if (isTextUnit(unit.id) && sameLanguage && unit.text.trim() && unit.text.trim() !== profile.basics[unit.id].trim()) return () => setSectionOf(unit);
     return undefined;
   };
 
@@ -982,7 +985,6 @@ export function ApplicationView({
             unit={{ ...sectionOf, id: sectionOf.id }}
             current={profile.basics[sectionOf.id]}
             strict={strict}
-            sameLanguage={sameLanguage}
             onClose={() => setSectionOf(null)}
           />
         )}

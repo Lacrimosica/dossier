@@ -82,7 +82,6 @@ describe("SaveTextDialog (.scratch/profile-backprop)", () => {
         unit={{ id: "summary", label: "Summary", text: "Designer for clinics." }}
         current="Old summary."
         strict
-        sameLanguage
         onClose={onClose}
       />,
     );
@@ -104,7 +103,6 @@ describe("SaveTextDialog (.scratch/profile-backprop)", () => {
         unit={{ id: "headline", label: "Headline", text: "Lead designer, 12 years", unverified: ["12 years"] }}
         current=""
         strict
-        sameLanguage
         onClose={vi.fn()}
       />,
     );
@@ -112,11 +110,5 @@ describe("SaveTextDialog (.scratch/profile-backprop)", () => {
     expect(save).toBeDisabled();
     await user.click(screen.getByRole("checkbox", { name: "This is right" }));
     expect(save).toBeEnabled();
-  });
-
-  it("offers the profile chat when the resume is in another language", () => {
-    render(<SaveTextDialog applicationId="app-1" unit={{ id: "summary", label: "Summary", text: "Designer." }} current="" strict sameLanguage={false} onClose={vi.fn()} />);
-    expect(screen.getByRole("button", { name: "Save as written" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add with the profile chat" })).toHaveAttribute("href", "/profile?chat=app-1&from=summary");
   });
 });
