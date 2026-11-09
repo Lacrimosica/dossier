@@ -252,8 +252,11 @@ describe("tailorResume", () => {
   });
 
   it("returns units, keeping only real roles and the profile's own skills (APP-4)", async () => {
-    const { data, promptVersion } = await tailorResume(model(answer), { profile, extracted, match: null, facts: [], posting }, options);
-    expect(promptVersion).toBe("tailor-resume@13");
+    const provider = model(answer);
+    const { data, promptVersion } = await tailorResume(provider, { profile, extracted, match: null, facts: [], posting }, options);
+    expect(promptVersion).toBe("tailor-resume@14");
+    // A promotion's earlier titles may show only the progression (.scratch/experience-groups).
+    expect(prompt(provider)).toMatch(/an earlier role there may get one bullet or none/);
     expect(data.map((unit) => unit.id)).toEqual([
       "headline",
       "summary",

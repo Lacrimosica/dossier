@@ -30,6 +30,7 @@ import {
   setApplicationTheme,
   setFollowThemeLayout,
   setProfileGroupOrder,
+  setCompanySkills,
   setShowLocations,
   setShowPhoto,
   startRegenerating,
@@ -48,6 +49,7 @@ vi.mock("./actions", () => ({
   setShowPhoto: vi.fn(async () => ({ ok: true, data: null })),
   setShowLocations: vi.fn(async () => ({ ok: true, data: null })),
   setProfileGroupOrder: vi.fn(async () => ({ ok: true, data: null })),
+  setCompanySkills: vi.fn(async () => ({ ok: true, data: null })),
   saveUnit: vi.fn(async ({ text }: { text: string }) => ({ ok: true, data: { text } })),
   startRegenerating: vi.fn(async () => ({ ok: true, data: "job-1" })),
   restoreUnit: vi.fn(async () => ({ ok: true, data: null })),
@@ -116,6 +118,7 @@ const props: ApplicationViewProps = {
     showPhoto: null,
     showLocations: false,
     profileGroupOrder: false,
+    companySkills: false,
     archived: false,
     nextInterviewAt: null,
   },
@@ -282,6 +285,20 @@ describe("the document tabs (E8-2)", () => {
     expect(toggle).toHaveAttribute("aria-checked", "false");
     await user.click(toggle);
     expect(setProfileGroupOrder).toHaveBeenCalledWith({ id: "app-1", follow: true });
+  });
+
+  it("has a skills per company switch only while the profile has a company with several roles", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<ApplicationView {...props} />);
+    expect(screen.queryByRole("switch", { name: "Skills per company" })).not.toBeInTheDocument();
+    unmount();
+
+    const [first, ...rest] = props.profile.experience;
+    render(<ApplicationView {...props} profile={{ ...props.profile, experience: [{ ...first, id: "lead" }, first, ...rest] }} />);
+    const toggle = screen.getByRole("switch", { name: "Skills per company" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    await user.click(toggle);
+    expect(setCompanySkills).toHaveBeenCalledWith({ id: "app-1", gather: true });
   });
 
   it("changes the resume's and cover letter's theme together from the Theme menu (#226)", async () => {

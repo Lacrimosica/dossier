@@ -24,6 +24,7 @@ import { EMAIL_UNITS, WRITTEN_EMAIL_UNITS } from "@/lib/application-email";
 import { documentLabels } from "@/lib/document-labels";
 import { defaultFrame, isFrameUnit, isParagraph, withFrame, WRITTEN_FRAME_UNITS } from "@/lib/letter-frame";
 import type { ActivityEntry } from "@/lib/activity";
+import { companyGroups } from "@/lib/companies";
 import type { DocumentData } from "@/lib/application-documents";
 import { retry } from "@/lib/jobs/actions";
 import type { RefineResult } from "@/lib/jobs/refine";
@@ -52,6 +53,7 @@ import {
   setApplicationTheme,
   setFollowThemeLayout,
   setProfileGroupOrder,
+  setCompanySkills,
   setShowLocations,
   setShowPhoto,
   startRegenerating,
@@ -127,6 +129,7 @@ export type ApplicationViewProps = {
     showLocations: boolean;
     /** The Group order switch: the profile's group order instead of tailoring's. */
     profileGroupOrder: boolean;
+    companySkills: boolean;
     archived: boolean;
     /** A job agent draft not approved yet (#195): it isn't in Applications. */
     awaitingReview?: boolean;
@@ -235,6 +238,7 @@ export function ApplicationView({
   const showPhoto = photoChoice ?? profile.photo?.onResumes ?? false;
   const [showLocations, showLocationsChoice] = useOptimistic(application.showLocations);
   const [profileGroupOrder, showProfileGroupOrder] = useOptimistic(application.profileGroupOrder);
+  const [companySkills, showCompanySkills] = useOptimistic(application.companySkills);
   // A theme just picked from the Theme menu, until the page has it (#226).
   const [themeChoice, showThemeChoice] = useOptimistic<ThemeData | null>(null);
   const resumeTheme = themeChoice ?? resume?.theme;
@@ -313,6 +317,12 @@ export function ApplicationView({
     startTransition(async () => {
       showProfileGroupOrder(follow);
       toastResult(await setProfileGroupOrder({ id: application.id, follow }));
+    });
+
+  const changeCompanySkills = (gather: boolean) =>
+    startTransition(async () => {
+      showCompanySkills(gather);
+      toastResult(await setCompanySkills({ id: application.id, gather }));
     });
 
   const save = (kind: DocumentKind, unit: Unit, text: string, skills?: string[]) => {
@@ -840,6 +850,10 @@ export function ApplicationView({
                   {profile.experienceGroups.length > 0 && (
                     <PreviewSwitch label="Profile's group order" checked={profileGroupOrder} onCheckedChange={changeGroupOrder} />
                   )}
+                  {/* Only a company with several roles has skills to gather. */}
+                  {companyGroups(profile.experience).some((group) => group.length > 1) && (
+                    <PreviewSwitch label="Skills per company" checked={companySkills} onCheckedChange={changeCompanySkills} />
+                  )}
                   {historyButton(DocumentKind.RESUME)}
                 </span>
               }
@@ -852,6 +866,7 @@ export function ApplicationView({
                 showPhoto={photoChoice}
                 showLocations={showLocations}
                 profileGroupOrder={profileGroupOrder}
+                companySkills={companySkills}
                 language={application.language}
                 includeReferences={includeReferences}
                 privacyConsent={privacyConsent}

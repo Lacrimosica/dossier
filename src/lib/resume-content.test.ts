@@ -94,6 +94,7 @@ describe("resumeContent", () => {
       name: "Your name",
       headline: "",
       photo: null,
+      photoCutout: null,
       contacts: [],
       summary: "",
       experience: [],
@@ -281,6 +282,22 @@ describe("resumeContent", () => {
       const split = companies(resumeContent(moved, { showLocations: true }))[0];
       expect(split.location).toBe("");
       expect(split.roles.map((role) => role.location)).toEqual(["Remote", northwind.location.trim()]);
+    });
+
+    it("gathers a promotion's skills after its last role when asked, once each", () => {
+      const skilled = {
+        ...promoted,
+        experience: promoted.experience.map((role) => (role.id === "junior" ? { ...role, skillIds: [promoted.skills[0].id, promoted.skills[1].id] } : role.id === "senior" ? { ...role, skillIds: [promoted.skills[1].id] } : role)),
+      };
+      const [apart, , alone] = companies(resumeContent(skilled));
+      expect(apart.skills).toEqual([]);
+      expect(apart.roles.map((role) => role.skills)).toEqual([[promoted.skills[1].name], [promoted.skills[0].name, promoted.skills[1].name]]);
+
+      const [gathered, , single] = companies(resumeContent(skilled, { companySkills: true }));
+      expect(gathered.skills).toEqual([promoted.skills[1].name, promoted.skills[0].name]);
+      expect(gathered.roles.every((role) => role.skills.length === 0)).toBe(true);
+      // A company with one role keeps its skills under it.
+      expect(single).toEqual(alone);
     });
 
     it("leaves a role without a location out of its company's places (.scratch/optional-role-fields)", () => {

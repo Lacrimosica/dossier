@@ -178,6 +178,22 @@ describe("ResumeDocument", () => {
     expect(second.children).toHaveLength(1);
   });
 
+  it("prints a promotion's skills once after its last role with the skills per company switch", () => {
+    const [northwind, ...rest] = profile.experience;
+    const promoted = {
+      ...profile,
+      experience: [{ ...northwind, id: "lead", role: "Lead Product Designer", startYear: 2023, startMonth: 4 }, { ...northwind, current: false, endYear: 2023, endMonth: 3 }, ...rest],
+    };
+    const names = northwind.skillIds.map((id) => profile.skills.find((skill) => skill.id === id)!.name).join(", ");
+    const { container } = render(<ResumeDocument theme={theme("editorial")} profile={promoted} paper="A4" today={today} companySkills />);
+    const group = container.querySelector('[data-unit="experience:lead"]')!.parentElement!;
+    const lines = [...group.querySelectorAll("p")].filter((line) => line.textContent?.startsWith("Skills · "));
+    expect(lines.map((line) => line.textContent)).toEqual([`Skills · ${names}`]);
+    // After both roles, not inside either.
+    expect(lines[0].closest("[data-unit]")).toBeNull();
+    expect(group.lastElementChild).toBe(lines[0]);
+  });
+
   describe("a role without a title or place (.scratch/optional-role-fields)", () => {
     const [northwind, ...rest] = profile.experience;
     const withRole = (change: Partial<typeof northwind>) => ({ ...profile, experience: [{ ...northwind, ...change }, ...rest] });

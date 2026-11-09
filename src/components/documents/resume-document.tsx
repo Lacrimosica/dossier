@@ -81,6 +81,12 @@ export function ResumeDocument({
   const companyMarks = resolved.marker && resolved.markerScope !== MarkerScope.SECTIONS;
   const severalRolesMark = companyMarks ? styles.marked : undefined;
   const oneRoleMark = companyMarks ? (resolved.markerScope === MarkerScope.COMPANIES ? styles.marked : styles.markAligned) : undefined;
+  const skillsLine = (skills: string[]) => (
+    <p className={styles.entrySkills}>
+      <span className={styles.accent}>{`${labels.skills} · `}</span>
+      {skills.join(", ")}
+    </p>
+  );
   const photo = (size: "header" | "sidebar", className?: string) =>
     content.photo && (
       <ResumePhoto key="photo" src={cutout ? content.photoCutout! : content.photo} name={content.name} shape={shape} size={size} background={cutout} className={className} />
@@ -140,12 +146,7 @@ export function ResumeDocument({
                       ))}
                     </ul>
                   )}
-                  {entry.skills.length > 0 && (
-                    <p className={styles.entrySkills}>
-                      <span className={styles.accent}>{`${labels.skills} · `}</span>
-                      {entry.skills.join(", ")}
-                    </p>
-                  )}
+                  {entry.skills.length > 0 && skillsLine(entry.skills)}
                 </>
               ),
             });
@@ -166,6 +167,8 @@ export function ResumeDocument({
                     {company.roles.map((entry, index) => (
                       <Fragment key={entry.id}>{role(entry, styles.companyRole, "", entry.location || (heads.stacked && index === 0 ? company.location : ""), true)}</Fragment>
                     ))}
+                    {/* The Skills per company switch: every role's, once, after the last. */}
+                    {company.skills.length > 0 && skillsLine(company.skills)}
                   </>
                 ),
               })}

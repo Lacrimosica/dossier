@@ -76,6 +76,18 @@ export const setProfileGroupOrder = action(z.object({ id: z.string().min(1), fol
 });
 
 /**
+ * The Resume tab's Skills per company switch: a promotion's skills on one
+ * line after its last role, so they don't split the latest role's points
+ * from the earlier titles (.scratch/experience-groups).
+ */
+export const setCompanySkills = action(z.object({ id: z.string().min(1), gather: z.boolean() }), async ({ id, gather }) => {
+  const { count } = await prisma.application.updateMany({ where: { id }, data: { companySkills: gather } });
+  if (count === 0) throw new ActionError(GONE);
+  refresh(id);
+  return null;
+});
+
+/**
  * The Theme menu on the Resume and Cover letter tabs (#226, public issue 10):
  * gives the application's resume and cover letter another theme, together.
  * Only their look changes, so nothing is written again.
@@ -137,7 +149,10 @@ export const saveUnit = action(
   async ({ id, document, unitId, text, expected, skills }) => {
     const clean = cleanUnitText(unitId, text);
     // The email's recipient may be left empty, for the mail app to fill in.
-    if (!clean && !(document === DocumentKind.EMAIL && unitId === "to")) {
+    // A role may have no points: an earlier title after a promotion often
+    // shows only the progression, its dates and title (.scratch/experience-groups).
+    const mayBeEmpty = (document === DocumentKind.EMAIL && unitId === "to") || (document === DocumentKind.RESUME && unitId.startsWith("experience:"));
+    if (!clean && !mayBeEmpty) {
       throw new ActionError("Write something first, or cancel to keep it as it was.");
     }
 

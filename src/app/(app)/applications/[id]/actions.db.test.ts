@@ -24,6 +24,7 @@ import {
   setFollowThemeLayout,
   setInterviewDate,
   setProfileGroupOrder,
+  setCompanySkills,
   setShowPhoto,
   startRegenerating,
   startWritingEmail,
@@ -97,6 +98,17 @@ describe("setFollowThemeLayout (E8-2)", () => {
 
   it("says so when the application is gone", async () => {
     expect(await setFollowThemeLayout({ id: "gone", follow: true })).toEqual({ ok: false, error: "That application no longer exists." });
+  });
+});
+
+describe("setCompanySkills", () => {
+  it("saves the skills per company switch on the application", async () => {
+    expect(await setCompanySkills({ id: "app-1", gather: true })).toEqual({ ok: true, data: null });
+    expect(await prisma().application.findUniqueOrThrow({ where: { id: "app-1" } })).toMatchObject({ companySkills: true });
+  });
+
+  it("says so when the application is gone", async () => {
+    expect(await setCompanySkills({ id: "gone", gather: true })).toEqual({ ok: false, error: "That application no longer exists." });
   });
 });
 
@@ -224,6 +236,11 @@ describe("saveUnit (E8-3)", () => {
 
   it("refuses an empty text", async () => {
     expect(await saveUnit({ ...edit, text: "  " })).toEqual({ ok: false, error: "Write something first, or cancel to keep it as it was." });
+  });
+
+  it("saves a role without points, for a title that only shows the progression", async () => {
+    expect(await saveUnit({ ...edit, unitId: "experience:e1", expected: resume[1].text, text: " \n- \n" })).toEqual({ ok: true, data: { text: "" } });
+    expect((await units())[1]).toEqual({ ...resume[1], text: "" });
   });
 
   it("says so when the part is gone", async () => {

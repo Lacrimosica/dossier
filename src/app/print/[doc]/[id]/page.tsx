@@ -32,6 +32,7 @@ export default async function PrintTailoredDocumentPage({ params }: PageProps<"/
           showPhoto={application.showPhoto}
           showLocations={showLocations}
           profileGroupOrder={application.profileGroupOrder}
+          companySkills={application.companySkills}
           privacyConsent={privacyConsent}
           language={application.language}
           includeReferences={includeReferences}

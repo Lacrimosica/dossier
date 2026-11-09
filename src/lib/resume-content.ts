@@ -3,6 +3,7 @@ import { ageLabel, ENGLISH_LABELS, languagesLine, type DocumentLabels } from "@/
 import { publicationHref, publicationLink } from "@/lib/citation";
 import { companyGroups, companySpan } from "@/lib/companies";
 import { ageOn, formatBirthDate, formatDateRange, formatDuration, resumeCourses, resumePublications, type Basics, type ProfileData } from "@/lib/profile";
+import { cleanSkills } from "@/lib/unit-text";
 
 // What a resume shows, worked out from the profile (the base resume) or from
 // a tailored document's units, so the renderer only has to lay it out.
@@ -82,6 +83,12 @@ export type ExperienceSection = {
     location: string;
     /** From the first role's start to the last one's end. */
     dates: string;
+    /**
+     * The skills of all its roles, once each, for a line after the last role
+     * when the Skills per company switch is on and it has several roles; the
+     * roles' own are then empty. Otherwise empty.
+     */
+    skills: string[];
     roles: {
       id: string;
       role: string;
@@ -106,6 +113,8 @@ export type ResumeOptions = {
   showLocations?: boolean;
   /** A tailored resume's groups in the profile's order, whatever the order of its units. */
   profileGroupOrder?: boolean;
+  /** A promotion's skills on one line after its last role, rather than under each role. */
+  companySkills?: boolean;
   /** For "Age N"; defaults to now. */
   today?: Date;
 };
@@ -147,7 +156,7 @@ const lines = (text: string) =>
 /** What the resume shows, with its dates and levels in the words of `labels`. */
 export function resumeContent(
   profile: ProfileData,
-  { units, includeReferences = false, showPhoto, showLocations = false, profileGroupOrder = false, today = new Date() }: ResumeOptions = {},
+  { units, includeReferences = false, showPhoto, showLocations = false, profileGroupOrder = false, companySkills = false, today = new Date() }: ResumeOptions = {},
   labels: DocumentLabels = ENGLISH_LABELS,
 ): ResumeContent {
   const { basics } = profile;
@@ -173,17 +182,21 @@ export function resumeContent(
       // One place for the whole company goes on its line; a move between offices shows on each role.
       const places = [...new Set(group.map((entry) => entry.location.trim()).filter(Boolean))];
       const onePlace = !showLocations ? "" : places.length === 1 ? places[0] : "";
+      // Often only the latest role lists skills; under it, they'd split its
+      // points from the earlier titles, so the switch gathers them at the end.
+      const gathered = companySkills && group.length > 1;
       return {
         company: group[0].company.trim(),
         location: onePlace,
         dates: formatDateRange(companySpan(group), dates),
+        skills: gathered ? cleanSkills(group.flatMap((entry) => entry.skills)) : [],
         roles: group.map((entry) => ({
           id: entry.id,
           role: entry.role.trim() || (entry.careerBreak ? labels.careerBreak : ""),
           location: showLocations && places.length > 1 ? entry.location.trim() : "",
           dates: formatDateRange(entry, dates),
           bullets: lines(entry.text),
-          skills: entry.skills,
+          skills: gathered ? [] : entry.skills,
         })),
       };
     });

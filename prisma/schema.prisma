@@ -577,6 +577,10 @@ model Application {
   /// The tailored resume's experience groups in the profile's order, not the
   /// order tailoring or the editor gave its roles (.scratch/experience-groups).
   profileGroupOrder   Boolean           @default(false)
+  /// A promotion's skills on one line after its last role, not under each
+  /// role, so the skills don't come between the points and the earlier
+  /// titles (.scratch/experience-groups).
+  companySkills       Boolean           @default(false)
   archivedAt          DateTime?
   /// The Gmail thread the application was sent in, when it went out through Gmail (E15-2).
   emailThreadId       String?
