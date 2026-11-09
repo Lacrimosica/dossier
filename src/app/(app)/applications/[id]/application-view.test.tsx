@@ -17,6 +17,7 @@ import {
   clearChat,
   deleteNote,
   addFromProfile,
+  addToProfile,
   leaveOutUnit,
   listVersions,
   loadVersion,
@@ -35,6 +36,7 @@ import {
   startWritingEmail,
   startWritingLetter,
   undoEmailRewrite,
+  undoAddToProfile,
   undoMessage,
   updateNote,
 } from "./actions";
@@ -60,6 +62,8 @@ vi.mock("./actions", () => ({
   putBackTrimmed: vi.fn(async () => ({ ok: true, data: null })),
   leaveOutUnit: vi.fn(async () => ({ ok: true, data: { index: 2 } })),
   addFromProfile: vi.fn(async () => ({ ok: true, data: { unitId: "skills" } })),
+  addToProfile: vi.fn(async () => ({ ok: true, data: { undo: [{ kind: "removeSkills", ids: ["s9"] }], applied: 1, message: "Added Go to your profile." } })),
+  undoAddToProfile: vi.fn(async () => ({ ok: true, data: { message: "Undone." } })),
   listVersions: vi.fn(async () => ({ ok: true, data: [] })),
   loadVersion: vi.fn(),
   restoreVersion: vi.fn(async () => ({ ok: true, data: null, toast: "Restored the resume as it was then." })),
@@ -132,6 +136,8 @@ const props: ApplicationViewProps = {
   dateFormat: "DAY_MONTH_YEAR",
   includeReferences: false,
   privacyConsent: null,
+  strict: true,
+  resumeLanguage: null,
   letterDate: new Date(Date.UTC(2026, 8, 28)),
   score: { hit: 5, total: 7 },
   initialTab: "resume",
@@ -1273,5 +1279,91 @@ describe("the Email tab", () => {
     await user.click(screen.getByRole("button", { name: "History" }));
     expect(await screen.findByRole("heading", { name: "History of the email" })).toBeInTheDocument();
     expect(listVersions).toHaveBeenLastCalledWith({ id: "app-1", document: "EMAIL" });
+  });
+});
+
+describe("what's on the resume but not in the profile (.scratch/profile-backprop)", () => {
+  const withUnits = (change: (units: ReturnType<typeof demoResumeUnits>) => void) => {
+    const units = demoResumeUnits();
+    change(units);
+    return { units, theme: theme("editorial"), trimmed: [] };
+  };
+  const line = (id: string, text: string, unverified?: string[]) =>
+    withUnits((units) => {
+      const unit = units.find((entry) => entry.id === id)!;
+      unit.text = text;
+      if (unverified) unit.unverified = unverified;
+    });
+
+  it("stays closed behind its count, and adds one item with Undo on the toast", async () => {
+    const user = userEvent.setup();
+    render(<ApplicationView {...props} resume={line("skills", "Figma · Go")} />);
+    const note = screen.getByRole("note");
+    const toggle = within(note).getByRole("button", { name: /^On this resume, not in your profile · \d+$/ });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    await user.click(within(note).getByRole("button", { name: "Add Go in your profile" }));
+    expect(addToProfile).toHaveBeenCalledWith({ id: "app-1", keys: ["skill:go"], confirmed: [], levels: {} });
+    expect(toast).toHaveBeenLastCalledWith("Added Go to your profile.", { action: expect.objectContaining({ label: "Undo" }) });
+
+    const [, options] = vi.mocked(toast).mock.lastCall as unknown as [string, { action: { onClick: () => void } }];
+    await act(async () => options.action.onClick());
+    expect(undoAddToProfile).toHaveBeenCalledWith({ undo: [{ kind: "removeSkills", ids: ["s9"] }] });
+    expect(toast).toHaveBeenLastCalledWith("Undone.");
+  });
+
+  it("names the role a skill is attached to, and adds everything ready with Add all", async () => {
+    const user = userEvent.setup();
+    const role = props.profile.experience[0];
+    const resume = withUnits((units) => {
+      units.find((unit) => unit.id === "skills")!.text = "Go";
+      units.find((unit) => unit.id === `experience:${role.id}`)!.skills = ["Kubernetes"];
+    });
+    render(<ApplicationView {...props} resume={resume} />);
+    const note = screen.getByRole("note");
+    await user.click(within(note).getByRole("button", { name: /^On this resume, not in your profile/ }));
+    expect(within(note).getByRole("button", { name: `Add Kubernetes to your ${role.company} role in your profile` })).toBeInTheDocument();
+    await user.click(within(note).getByRole("button", { name: "Add all 2 to your profile" }));
+    expect(addToProfile).toHaveBeenLastCalledWith({ id: "app-1", keys: ["skill:go", `unit-skill:experience:${role.id}:kubernetes`], confirmed: [], levels: {} });
+  });
+
+  it("in strict mode, asks before adding what the fact guard marked, and leaves it out of Add all", async () => {
+    const user = userEvent.setup();
+    render(<ApplicationView {...props} resume={line("skills", "Go · Kubernetes", ["Kubernetes"])} />);
+    const note = screen.getByRole("note");
+    await user.click(within(note).getByRole("button", { name: /^On this resume, not in your profile/ }));
+    expect(within(note).queryByRole("button", { name: /^Add all/ })).not.toBeInTheDocument();
+    await user.click(within(note).getByRole("button", { name: "Add Kubernetes in your profile" }));
+    expect(addToProfile).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "It's true, add it" }));
+    expect(addToProfile).toHaveBeenCalledWith({ id: "app-1", keys: ["skill:kubernetes"], confirmed: ["skill:kubernetes"], levels: {} });
+  });
+
+  it("adds marked items at once when strict mode is off", async () => {
+    const user = userEvent.setup();
+    render(<ApplicationView {...props} strict={false} resume={line("skills", "Kubernetes", ["Kubernetes"])} />);
+    const note = screen.getByRole("note");
+    await user.click(within(note).getByRole("button", { name: /^On this resume, not in your profile/ }));
+    await user.click(within(note).getByRole("button", { name: "Add Kubernetes in your profile" }));
+    expect(addToProfile).toHaveBeenCalledWith({ id: "app-1", keys: ["skill:kubernetes"], confirmed: [], levels: {} });
+  });
+
+  it("asks for the level of a language the resume gives none", async () => {
+    const user = userEvent.setup();
+    render(<ApplicationView {...props} resume={line("languages", "Dutch: NATIVE · Polish")} />);
+    const note = screen.getByRole("note");
+    await user.click(within(note).getByRole("button", { name: /^On this resume, not in your profile/ }));
+    await user.click(within(note).getByRole("button", { name: "Add Polish in your profile: pick your level" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Elementary (A2)" }));
+    expect(addToProfile).toHaveBeenCalledWith({ id: "app-1", keys: ["language:pl"], confirmed: [], levels: { "language:pl": "A2" } });
+  });
+
+  it("leaves out interests when the resume isn't in the profile's language", () => {
+    const resume = line("interests", "Escursionismo");
+    const { unmount } = render(<ApplicationView {...props} application={{ ...props.application, language: "Italian" }} resume={resume} />);
+    expect(screen.queryByRole("button", { name: /^On this resume, not in your profile/ })).not.toBeInTheDocument();
+    unmount();
+    render(<ApplicationView {...props} application={{ ...props.application, language: "Italian" }} resumeLanguage="Italian" resume={resume} />);
+    expect(screen.getByRole("button", { name: "On this resume, not in your profile · 1" })).toBeInTheDocument();
   });
 });

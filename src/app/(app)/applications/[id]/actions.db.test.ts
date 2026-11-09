@@ -6,6 +6,7 @@ import {
   addFromProfile,
   addMatchSkill,
   addNote,
+  addToProfile,
   clearChat,
   deleteNote,
   leaveOutUnit,
@@ -26,6 +27,7 @@ import {
   startWritingEmail,
   startWritingLetter,
   undoEmailRewrite,
+  undoAddToProfile,
   undoMessage,
   updateNote,
 } from "./actions";
@@ -654,6 +656,85 @@ describe("addFromProfile", () => {
 
   it("says so when the application is gone", async () => {
     expect(await addFromProfile({ id: "gone", key: "skill:s" })).toEqual({ ok: false, error: "That application no longer exists." });
+  });
+});
+
+describe("addToProfile (.scratch/profile-backprop)", () => {
+  const withUnits = (extra: object[]) =>
+    prisma().document.updateMany({ where: { applicationId: "app-1", kind: "RESUME" }, data: { units: [...resume, ...extra] } });
+  const skillNames = async () => (await prisma().skill.findMany({ select: { name: true }, orderBy: { name: "asc" } })).map((skill) => skill.name);
+
+  it("adds skills, a role's own skills and languages from the resume, and undoes them", async () => {
+    const role = await prisma().experience.create({ data: { id: "e1", role: "Designer", company: "Northwind" } });
+    await prisma().document.updateMany({
+      where: { applicationId: "app-1", kind: "RESUME" },
+      data: { units: [resume[0], { ...resume[1], skills: ["Kubernetes"] }, { id: "skills", label: "Skills", text: "Figma · Go" }, { id: "languages", label: "Languages", text: "Spanish: B2" }] },
+    });
+    const keys = ["skill:figma", "skill:go", `unit-skill:experience:${role.id}:kubernetes`, "language:es"];
+    const result = await addToProfile({ id: "app-1", keys });
+    expect(result).toMatchObject({ ok: true, data: { message: "Added 4 things to your profile." } });
+    expect(await skillNames()).toEqual(["Figma", "Go", "Kubernetes"]);
+    const linked = await prisma().experienceSkill.findMany({ where: { experienceId: role.id }, select: { skill: { select: { name: true } } } });
+    expect(linked.map((link) => link.skill.name)).toEqual(["Kubernetes"]);
+    expect(await prisma().language.findMany({ select: { code: true, level: true } })).toEqual([{ code: "es", level: "B2" }]);
+
+    if (!result.ok) throw new Error(result.error);
+    expect(await undoAddToProfile({ undo: result.data.undo })).toEqual({ ok: true, data: { message: "Undone." } });
+    expect(await skillNames()).toEqual([]);
+    expect(await prisma().language.count()).toBe(0);
+  });
+
+  it("links a role's skill without unlinking the ones it has", async () => {
+    const figma = await prisma().skill.create({ data: { name: "Figma" } });
+    await prisma().experience.create({ data: { id: "e1", role: "Designer", company: "Northwind", skills: { create: [{ skillId: figma.id }] } } });
+    await prisma().document.updateMany({ where: { applicationId: "app-1", kind: "RESUME" }, data: { units: [resume[0], { ...resume[1], skills: ["Kubernetes"] }] } });
+    await addToProfile({ id: "app-1", keys: ["unit-skill:experience:e1:kubernetes"] });
+    const linked = await prisma().experienceSkill.findMany({ where: { experienceId: "e1" }, select: { skill: { select: { name: true } } } });
+    expect(linked.map((link) => link.skill.name).sort()).toEqual(["Figma", "Kubernetes"]);
+  });
+
+  it("takes the level picked for a language the resume gives none", async () => {
+    await withUnits([{ id: "languages", label: "Languages", text: "Polish" }]);
+    expect(await addToProfile({ id: "app-1", keys: ["language:pl"] })).toMatchObject({ ok: false });
+    expect(await addToProfile({ id: "app-1", keys: ["language:pl"], levels: { "language:pl": "A2" } })).toMatchObject({ ok: true });
+    expect(await prisma().language.findMany({ select: { code: true, level: true } })).toEqual([{ code: "pl", level: "A2" }]);
+  });
+
+  it("skips and counts what's no longer on the resume or is in the profile already", async () => {
+    await prisma().skill.create({ data: { name: "Figma" } });
+    await withUnits([{ id: "skills", label: "Skills", text: "Figma · Go" }]);
+    expect(await addToProfile({ id: "app-1", keys: ["skill:go", "skill:figma", "skill:rust"] })).toMatchObject({
+      ok: true,
+      data: { message: "Added Go to your profile. 2 were left out: check them first, or they're in your profile already." },
+    });
+    expect(await addToProfile({ id: "app-1", keys: ["skill:go"] })).toMatchObject({ ok: false, error: expect.stringMatching(/^Your profile has all of that/) });
+  });
+
+  it("in strict mode, adds what the fact guard marked only with the person's say-so", async () => {
+    await withUnits([{ id: "skills", label: "Skills", text: "Go · Kubernetes", unverified: ["Kubernetes"] }]);
+    expect(await addToProfile({ id: "app-1", keys: ["skill:kubernetes"] })).toMatchObject({ ok: false, error: expect.stringMatching(/^Check the marked words/) });
+    await addToProfile({ id: "app-1", keys: ["skill:go", "skill:kubernetes"] });
+    expect(await skillNames()).toEqual(["Go"]);
+    await addToProfile({ id: "app-1", keys: ["skill:kubernetes"], confirmed: ["skill:kubernetes"] });
+    expect(await skillNames()).toEqual(["Go", "Kubernetes"]);
+  });
+
+  it("adds marked items without asking when strict mode is off", async () => {
+    await prisma().setting.create({ data: { key: "strict", value: "false" } });
+    await withUnits([{ id: "skills", label: "Skills", text: "Kubernetes", unverified: ["Kubernetes"] }]);
+    expect(await addToProfile({ id: "app-1", keys: ["skill:kubernetes"] })).toMatchObject({ ok: true });
+  });
+
+  it("offers interests only when the resume is in the profile's language", async () => {
+    await withUnits([{ id: "interests", label: "Interests", text: "Escursionismo" }]);
+    await prisma().application.update({ where: { id: "app-1" }, data: { language: "Italian" } });
+    expect(await addToProfile({ id: "app-1", keys: ["interest:escursionismo"] })).toMatchObject({ ok: false });
+    await prisma().setting.create({ data: { key: "resumeLanguage", value: "Italian" } });
+    expect(await addToProfile({ id: "app-1", keys: ["interest:escursionismo"] })).toMatchObject({ ok: true });
+  });
+
+  it("says so when the application is gone", async () => {
+    expect(await addToProfile({ id: "gone", keys: ["skill:go"] })).toEqual({ ok: false, error: "That application no longer exists." });
   });
 });
 

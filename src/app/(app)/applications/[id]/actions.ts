@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 
 import { Prisma } from "@/generated/prisma/client";
-import { ChatRole, DocumentKind, VersionCause } from "@/generated/prisma/enums";
+import { ChatRole, DocumentKind, LanguageLevel, VersionCause } from "@/generated/prisma/enums";
 import { action, ActionError } from "@/lib/action";
 import { isAiConfigured } from "@/lib/ai/config";
 import { editsSchema, extractedSchema, HEADLINE_UNIT, matchSchema, trimmedSchema, unitsSchema, withSkillAdded } from "@/lib/application-data";
@@ -22,9 +22,13 @@ import { findUnfinishedJobs, startJob } from "@/lib/jobs/runner";
 import { emailJobKey, writeEmailJob } from "@/lib/jobs/write-email";
 import { letterJobKey, writeLetterJob } from "@/lib/jobs/write-letter";
 import { addToResume, offResume } from "@/lib/off-resume";
+import { changesFor, inProfileLanguage, onResumeOnly } from "@/lib/on-resume-only";
 import { prisma } from "@/lib/prisma";
+import { checkProfileChanges, MAX_CHANGES, undoStepSchema } from "@/lib/profile-changes";
+import { applyProfileChanges, undoProfileChanges } from "@/lib/profile-changes-apply";
 import { loadProfile } from "@/lib/profile-data";
 import { findOrCreateSkill } from "@/lib/profile-entries";
+import { loadSettings } from "@/lib/settings-data";
 import { cleanSkills, cleanUnitText, isBulletUnit, isPublicationUnit, sameSkills, targetName, unitName, unitSkills, unitTitle } from "@/lib/unit-text";
 
 const GONE = "That application no longer exists.";
@@ -489,6 +493,68 @@ export const addFromProfile = action(z.object({ id: z.string().min(1), key: z.st
   });
   refresh(id);
   return { unitId };
+});
+
+// ─── Back to the profile (.scratch/profile-backprop) ─────────────────────────
+
+const plural = (count: number, one: string, many: string) => (count === 1 ? one : many.replace("#", String(count)));
+
+/**
+ * "Add to profile" on what the tailored resume has and the profile doesn't.
+ * `keys` are items of onResumeOnly(), worked out again here against the
+ * profile and resume as they are now, so one that's gone (the profile caught
+ * up, or the resume changed) is skipped and counted. In strict mode an item
+ * the fact guard marked on the resume goes in only when its key is in
+ * `confirmed`, the person's say-so. Everything is applied through
+ * applyProfileChanges, so the toast's Undo is undoAddToProfile.
+ */
+export const addToProfile = action(
+  z.object({
+    id: z.string().min(1),
+    keys: z.array(z.string().min(1).max(400)).min(1).max(200),
+    confirmed: z.array(z.string().max(400)).max(200).default([]),
+    /** The level picked for a language whose level the resume doesn't say. */
+    levels: z.record(z.string().max(400), z.enum(LanguageLevel)).default({}),
+  }),
+  async ({ id, keys, confirmed, levels }) => {
+    const application = await prisma.application.findUnique({
+      where: { id },
+      select: { language: true, documents: { where: { kind: DocumentKind.RESUME }, select: { units: true } } },
+    });
+    if (!application) throw new ActionError(GONE);
+    const units = unitsSchema.safeParse(application.documents[0]?.units);
+    if (!units.success) throw new ActionError(PART_GONE);
+    const [profile, { strict, resumeLanguage }] = await Promise.all([loadProfile(), loadSettings()]);
+
+    const sameLanguage = inProfileLanguage(application.language, resumeLanguage);
+    const listed = onResumeOnly(profile, units.data, documentLabels(application.language), { sameLanguage }).filter((item) => keys.includes(item.key));
+    const unsure = strict ? listed.filter((item) => item.unverified && !confirmed.includes(item.key)) : [];
+    const picked = listed.filter((item) => !unsure.includes(item));
+    const checked = checkProfileChanges(profile, changesFor(picked, levels).slice(0, MAX_CHANGES));
+    if (checked.changes.length === 0) {
+      throw new ActionError(
+        unsure.length > 0
+          ? "Check the marked words first: your profile doesn't have them, and the resume got them from the AI."
+          : (checked.refused[0]?.reason ?? "Your profile has all of that already. Reload the page to see what's left."),
+      );
+    }
+    const { applied, undo } = await applyProfileChanges(prisma, checked.changes, null);
+    revalidatePath("/", "layout");
+
+    const added = picked.length;
+    const left = keys.length - added;
+    const message = `${plural(added, `Added ${picked[0]?.name.split(":")[0]} to your profile.`, "Added # things to your profile.")}${
+      left > 0 ? ` ${plural(left, "One was left out: check it first, or it's in your profile already.", "# were left out: check them first, or they're in your profile already.")}` : ""
+    }`;
+    return { undo, applied: applied.length, message };
+  },
+);
+
+/** The toast's Undo for addToProfile: takes back what it added, except entries changed since. */
+export const undoAddToProfile = action(z.object({ undo: z.array(undoStepSchema).max(MAX_CHANGES * 4) }), async ({ undo }) => {
+  const { kept } = await undoProfileChanges(prisma, undo);
+  revalidatePath("/", "layout");
+  return { message: kept === 0 ? "Undone." : plural(kept, "Undone, except one entry you changed since.", "Undone, except # entries you changed since.") };
 });
 
 // ─── Versions (E8-10, APP-13) ────────────────────────────────────────────────

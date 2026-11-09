@@ -6,6 +6,9 @@ import { useState } from "react";
 import type { Trimmed } from "@/lib/application-data";
 import { cn } from "@/lib/cn";
 import type { OffResumeItem } from "@/lib/off-resume";
+import type { OnResumeItem } from "@/lib/on-resume-only";
+
+import { NotInProfile, type AddToProfileOptions } from "./not-in-profile";
 
 /** "Studio Brik role" or "1 bullet from the Fieldnote role" */
 function describe(item: Trimmed[number]): string {
@@ -27,18 +30,26 @@ const ACTION = "text-muted underline underline-offset-2 hover:text-ink";
  * passed over by tailoring or added since, each with "Add". Skills and the like
  * can be many and are short, so they're small buttons rather than rows. Tailoring
  * can pass over a lot of skills, so they stay closed behind their count until
- * asked for, and the resume stays in view.
+ * asked for, and the resume stays in view. Last, the other way round: what's
+ * on the resume and not in the profile, with Add to profile (NotInProfile).
  */
 export function TrimmedNotice({
   items,
   onPutBack,
   offResume,
   onAdd,
+  notInProfile = [],
+  strict = true,
+  onAddToProfile = () => {},
 }: {
   items: Trimmed;
   onPutBack: (index: number) => void;
   offResume: OffResumeItem[];
   onAdd: (item: OffResumeItem) => void;
+  notInProfile?: OnResumeItem[];
+  /** "Never invent experience": what the fact guard marked asks before it goes in the profile. */
+  strict?: boolean;
+  onAddToProfile?: (items: OnResumeItem[], options?: AddToProfileOptions) => void;
 }) {
   const [skillsOpen, setSkillsOpen] = useState(false);
   const allByPageLimit = items.every(byPageLimit);
@@ -124,6 +135,7 @@ export function TrimmedNotice({
           })}
         </div>
       )}
+      {notInProfile.length > 0 && <NotInProfile items={notInProfile} strict={strict} onAdd={onAddToProfile} />}
     </div>
   );
 }

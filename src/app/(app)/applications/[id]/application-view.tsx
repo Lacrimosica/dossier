@@ -35,12 +35,14 @@ import type { FactItem, ProfileData } from "@/lib/profile";
 import type { RefineSuggestions } from "@/lib/refine-suggestions";
 import { hasSidebar, type ThemeData } from "@/lib/themes";
 import { offResume, type OffResumeItem } from "@/lib/off-resume";
+import { inProfileLanguage, onResumeOnly, type OnResumeItem } from "@/lib/on-resume-only";
 import { cleanUnitText, isPublicationUnit, targetName, unitName, unitSkills } from "@/lib/unit-text";
 
 import {
   addMatchSkill,
   clearChat,
   addFromProfile,
+  addToProfile,
   leaveOutUnit,
   putBackTrimmed,
   restoreUnit,
@@ -56,6 +58,7 @@ import {
   startWritingEmail,
   startWritingLetter,
   undoEmailRewrite,
+  undoAddToProfile,
   undoMessage,
 } from "./actions";
 import { ApplicationHeader } from "./application-header";
@@ -70,6 +73,7 @@ import { PostingTab, type PostingData } from "./posting-tab";
 import { RefinePanel, type ChatEntry } from "./refine-panel";
 import { StatusControl } from "./status-control";
 import { ThemeMenu } from "./theme-menu";
+import type { AddToProfileOptions } from "./not-in-profile";
 import { byPageLimit, TrimmedNotice } from "./trimmed-notice";
 
 import { aboutWords, type Tab } from "./tabs";
@@ -162,6 +166,10 @@ export type ApplicationViewProps = {
   includeReferences: boolean;
   /** Settings → "Privacy consent line", for the application's language; null leaves it off. */
   privacyConsent: string | null;
+  /** Settings → "Never invent experience": what the fact guard marked asks before it goes in the profile. */
+  strict: boolean;
+  /** Settings → "Base resume language", the profile's language (null for English): interests only go back in it. */
+  resumeLanguage: string | null;
   /** The date on the letter, at UTC midnight. */
   letterDate: Date;
   /** "5/7 match" on the Job posting tab, when the requirements were matched. */
@@ -206,6 +214,8 @@ export function ApplicationView({
   dateFormat,
   includeReferences,
   privacyConsent,
+  strict,
+  resumeLanguage,
   letterDate,
   score,
   initialTab,
@@ -554,6 +564,24 @@ export function ApplicationView({
       toast(written ? "Added as your profile has it. Regenerate it to tailor it to this job." : `Added ${item.name}.`);
     });
 
+  /** "Add to profile" on what the resume has and the profile doesn't (.scratch/profile-backprop), with Undo on the toast. */
+  const addBackToProfile = (items: OnResumeItem[], options: AddToProfileOptions = {}) =>
+    startTransition(async () => {
+      const result = await addToProfile({ id: application.id, keys: items.map((item) => item.key), confirmed: options.confirmed ?? [], levels: options.levels ?? {} });
+      if (!result.ok) return toast(result.error);
+      const { undo } = result.data;
+      toast(result.data.message, {
+        action: {
+          label: "Undo",
+          onClick: () =>
+            startTransition(async () => {
+              const undone = await undoAddToProfile({ undo });
+              toast(undone.ok ? undone.data.message : undone.error);
+            }),
+        },
+      });
+    });
+
   /** "Leave out" on a part of the tailored resume (#217), with Undo on the toast. */
   const leaveOut = (unit: Unit) =>
     startTransition(async () => {
@@ -645,6 +673,9 @@ export function ApplicationView({
 
   const resumeUnits = resume && shown(DocumentKind.RESUME, resume.units);
   const notOnResume = resume ? offResume(profile, resume.units, resume.trimmed ?? [], documentLabels(application.language)) : [];
+  const notInProfile = resume
+    ? onResumeOnly(profile, resume.units, documentLabels(application.language), { sameLanguage: inProfileLanguage(application.language, resumeLanguage) })
+    : [];
   // Every part of the letter, those it doesn't store yet as they've always been drawn (E8-11).
   const letterUnits =
     letter &&
@@ -773,8 +804,16 @@ export function ApplicationView({
               notice={
                 viewed(DocumentKind.RESUME) ? (
                   versionBanner(viewed(DocumentKind.RESUME)!)
-                ) : resume.trimmed?.length || notOnResume.length > 0 ? (
-                  <TrimmedNotice items={resume.trimmed ?? []} onPutBack={putBack} offResume={notOnResume} onAdd={addToResume} />
+                ) : resume.trimmed?.length || notOnResume.length > 0 || notInProfile.length > 0 ? (
+                  <TrimmedNotice
+                    items={resume.trimmed ?? []}
+                    onPutBack={putBack}
+                    offResume={notOnResume}
+                    onAdd={addToResume}
+                    notInProfile={notInProfile}
+                    strict={strict}
+                    onAddToProfile={addBackToProfile}
+                  />
                 ) : undefined
               }
               label={

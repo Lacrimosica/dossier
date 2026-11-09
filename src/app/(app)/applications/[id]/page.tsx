@@ -141,6 +141,8 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
       dateFormat={settings.dateFormat}
       includeReferences={includeReferences}
       privacyConsent={privacyConsent}
+      strict={settings.strict}
+      resumeLanguage={settings.resumeLanguage}
       letterDate={letterDate}
       score={match && match.items.length > 0 ? matchScore(match) : null}
       initialTab={tabFrom(tab)}

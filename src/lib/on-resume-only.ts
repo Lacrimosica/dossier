@@ -152,3 +152,50 @@ export function onResumeOnly(profile: ProfileData, units: readonly Unit[], label
   }
   return items;
 }
+
+/**
+ * Whether a document is in the profile's language. The profile has none of
+ * its own: Settings → "Base resume language" is how its text is printed, and
+ * null there means English, as an application without a language is.
+ */
+export function inProfileLanguage(documentLanguage: string | null | undefined, resumeLanguage: string | null): boolean {
+  const name = (language: string | null | undefined) => (language?.trim() || "English").toLowerCase();
+  return name(documentLanguage) === name(resumeLanguage);
+}
+
+/**
+ * The picked items as few changes as they'll go in: one for skills, one per
+ * role or project, one for languages and one for interests, so "Add all"
+ * stays well under MAX_CHANGES. A language without a level takes the one
+ * picked for it in `levels`, and is left out without one.
+ */
+export function changesFor(items: readonly OnResumeItem[], levels: Readonly<Record<string, LanguageLevel>> = {}): ProfileChange[] {
+  const skills: string[] = [];
+  const languages: { name: string; level: LanguageLevel }[] = [];
+  const interests: string[] = [];
+  const entries = new Map<string, Extract<ProfileChange, { kind: "edit" }>>();
+  for (const item of items) {
+    const change = item.change;
+    if (!change) {
+      const level = levels[item.key];
+      if (level && item.key.startsWith("language:")) languages.push({ name: spokenLanguage(item.name.split(":")[0].trim()).name, level });
+      continue;
+    }
+    if (change.kind === "addSkills") skills.push(...change.names);
+    else if (change.kind === "addLanguages") languages.push(...change.languages);
+    else if (change.kind === "addInterests") interests.push(...change.names);
+    else if (change.kind === "edit") {
+      const key = `${change.section}:${change.id}`;
+      const merged = entries.get(key);
+      const names = (change.entry as { skills?: string[] }).skills ?? [];
+      if (merged) (merged.entry as { skills: string[] }).skills.push(...names);
+      else entries.set(key, { ...change, entry: { skills: [...names] } } as Extract<ProfileChange, { kind: "edit" }>);
+    }
+  }
+  return [
+    ...(skills.length > 0 ? [{ kind: "addSkills" as const, names: skills }] : []),
+    ...entries.values(),
+    ...(languages.length > 0 ? [{ kind: "addLanguages" as const, languages }] : []),
+    ...(interests.length > 0 ? [{ kind: "addInterests" as const, names: interests }] : []),
+  ];
+}

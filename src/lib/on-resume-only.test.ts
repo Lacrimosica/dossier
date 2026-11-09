@@ -6,7 +6,7 @@ import { demoProfile, demoResumeUnits } from "@/lib/demo-profile";
 import { documentLabels, ENGLISH_LABELS } from "@/lib/document-labels";
 import { checkProfileChanges } from "@/lib/profile-changes";
 
-import { onResumeOnly, type OnResumeItem } from "./on-resume-only";
+import { changesFor, inProfileLanguage, onResumeOnly, type OnResumeItem } from "./on-resume-only";
 
 const profile = demoProfile();
 const same = { sameLanguage: true };
@@ -129,5 +129,46 @@ describe("onResumeOnly (.scratch/profile-backprop)", () => {
     const changes = onResumeOnly(profile, units, ENGLISH_LABELS, same).flatMap((item) => (item.change ? [item.change] : []));
     expect(changes).toHaveLength(4);
     expect(checkProfileChanges(profile, changes)).toEqual({ changes, refused: [] });
+  });
+});
+
+describe("inProfileLanguage", () => {
+  it("compares document languages by name, with none meaning English", () => {
+    expect(inProfileLanguage("", null)).toBe(true);
+    expect(inProfileLanguage("english", null)).toBe(true);
+    expect(inProfileLanguage("Italian", null)).toBe(false);
+    expect(inProfileLanguage("Italian", "Italian")).toBe(true);
+  });
+});
+
+describe("changesFor", () => {
+  it("puts the picked items in one change per kind and entry, in an order that applies cleanly", () => {
+    const project = profile.projects[0];
+    let units = withUnit("skills", { text: `${lineOf("skills")} · Go · Rust` });
+    units = withUnit(`experience:${role.id}`, { skills: ["Kubernetes", "Terraform"] }, units);
+    units = withUnit(`project:${project.id}`, { skills: ["Zig"] }, units);
+    units = withUnit("languages", { text: "Spanish: B2 · Polish" }, units);
+    units = withUnit("interests", { text: "Bouldering · Chess" }, units);
+    const items = onResumeOnly(profile, units, ENGLISH_LABELS, same);
+    const changes = changesFor(items, { "language:pl": LanguageLevel.A2 });
+    expect(changes).toEqual([
+      { kind: "addSkills", names: ["Go", "Rust"] },
+      { kind: "edit", section: "experience", id: role.id, entry: { skills: ["Kubernetes", "Terraform"] } },
+      { kind: "edit", section: "projects", id: project.id, entry: { skills: ["Zig"] } },
+      {
+        kind: "addLanguages",
+        languages: [
+          { name: "Spanish", level: LanguageLevel.B2 },
+          { name: "Polish", level: LanguageLevel.A2 },
+        ],
+      },
+      { kind: "addInterests", names: ["Bouldering", "Chess"] },
+    ]);
+    expect(checkProfileChanges(profile, changes).refused).toEqual([]);
+  });
+
+  it("leaves out a language without a level", () => {
+    const items = onResumeOnly(profile, withUnit("languages", { text: "Polish" }), ENGLISH_LABELS, same);
+    expect(changesFor(items)).toEqual([]);
   });
 });
