@@ -7,7 +7,8 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
 import { createTestClient, resetDatabase } from "@/test/db";
 
-import { lastNightlyBackup, nextRun, pruneBackups, runNightlyBackup } from "./backup-schedule";
+import { backupReason, listBackups, writeBackup } from "./backups";
+import { lastManualBackup, lastNightlyBackup, nextRun, pruneBackups, runNightlyBackup } from "./backup-schedule";
 
 const db = vi.hoisted(() => ({ client: undefined as ReturnType<typeof createTestClient> | undefined }));
 vi.mock("@/lib/prisma", async () => {
@@ -74,5 +75,27 @@ describe("nightly backups (E10-7)", () => {
     await rm(path.join(dataDir.path, "backups"));
     await runNightlyBackup();
     expect((await loadSettings()).backupProblem).toBeNull();
+  });
+});
+
+describe("Back up now", () => {
+  it("is named apart from the nightly ones and doesn't count as the night's run", async () => {
+    await writeBackup("manual", new Date(2026, 10, 9, 14, 15));
+    expect(await backups()).toEqual(["dossier-backup-manual-2026-11-09-141500.json"]);
+    expect(await lastManualBackup()).toBeInstanceOf(Date);
+    expect(await lastNightlyBackup()).toBeNull();
+    const [file] = await listBackups();
+    expect(backupReason(file!.name)).toBe("manual");
+    expect(file!.size).toBeGreaterThan(0);
+  });
+
+  it("is kept past the retention, unlike the nightly ones", async () => {
+    const dir = path.join(dataDir.path, "backups");
+    await writeBackup("manual", new Date(2026, 8, 1, 14));
+    await writeBackup("nightly", new Date(2026, 8, 1, 3));
+    const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+    for (const name of await backups()) await utimes(path.join(dir, name), monthAgo, monthAgo);
+    expect(await pruneBackups(new Date())).toBe(1);
+    expect(await backups()).toEqual(["dossier-backup-manual-2026-09-01-140000.json"]);
   });
 });

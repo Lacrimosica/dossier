@@ -14,11 +14,12 @@ import { Toggle } from "@/components/ui/toggle";
 import { useTrackSave } from "@/components/save-tracker";
 import { useJob } from "@/hooks/use-job";
 import { IMPORT_MAX_BYTES, IMPORT_TOO_BIG } from "@/lib/import-limits";
+import type { BackupReason } from "@/lib/backups";
 import type { JobView } from "@/lib/jobs/runner";
 import { downloadFrom } from "@/lib/save-file";
 import { JOB_RETENTION_OPTIONS } from "@/lib/settings";
 
-import { deleteEverything, startZippingPdfs, updateSettings } from "./actions";
+import { backUpNow, deleteEverything, startZippingPdfs, updateSettings } from "./actions";
 import { SettingsSectionIntro } from "./settings-screen";
 
 type ZipResult = { file: string; fileName: string; documents: number };
@@ -30,9 +31,15 @@ export type BackupStatus = {
   dir: string;
   /** "today at 03:00", or null before the first one. */
   lastRun: string | null;
+  /** When Back up now last ran, the same way, or null if it never has. */
+  lastManual: string | null;
   /** Why the last one failed, if it did. */
   problem: string | null;
+  /** What's in the backups folder, newest first, ready to show. */
+  files: { name: string; reason: BackupReason | null; when: string; size: string }[];
 };
+
+const REASON_LABEL: Record<BackupReason, string> = { nightly: "Nightly", manual: "Manual", "before-import": "Before import" };
 
 type Summary = { applications: number; roles: number; skills: number; themes: number; notes: number };
 type Preview = { file: File; incoming: Summary; current: Summary; exportedAt: string };
@@ -88,6 +95,7 @@ export function DataSection({
   const [importing, setImporting] = useState(false);
   const [zipJob, setZipJob] = useState<string | null>(null);
   const [starting, setStarting] = useState(false);
+  const [backingUp, setBackingUp] = useState(false);
 
   // E10-5: follow the zip; when it's ready, offer it.
   const zip = useJob<ZipResult>(zipJob, 0, (job: JobView<ZipResult>) => {
@@ -141,6 +149,15 @@ export function DataSection({
         toast(result.error);
       }
     });
+  };
+
+  const backUp = async () => {
+    setBackingUp(true);
+    const result = await backUpNow({});
+    setBackingUp(false);
+    if (!result.ok) return toast(result.error);
+    toast(`Backed up as ${result.data.name}.`);
+    router.refresh();
   };
 
   const zipAll = async () => {
@@ -266,6 +283,18 @@ export function DataSection({
             </p>
           )}
         </div>
+        <DataRow
+          title="Back up now"
+          description={`Writes a backup to ${backups.dir} right away, named "manual" so you can tell it from the nightly ones. It's kept until you delete it, and the nightly backups carry on as usual. ${
+            backups.lastManual ? `Last one made ${backups.lastManual}.` : "You haven't made one yet."
+          }`}
+          action={
+            <Button variant="secondary" size="sm" aria-disabled={backingUp || undefined} onClick={() => !backingUp && void backUp()}>
+              {backingUp ? "Backing up…" : "Back up now"}
+            </Button>
+          }
+        />
+        <BackupList files={backups.files} />
       </Card>
       <DangerZone />
       {preview && (
@@ -285,6 +314,37 @@ export function DataSection({
         />
       )}
     </>
+  );
+}
+
+/**
+ * What's in the backups folder, to look at only: restoring goes through
+ * Import, and removing them through Delete everything or the server.
+ */
+function BackupList({ files }: { files: BackupStatus["files"] }) {
+  return (
+    <div className="flex flex-col gap-2 border-t border-line py-4">
+      <h3 className="text-field">Backups on this server</h3>
+      {files.length === 0 ? (
+        <p className="text-meta text-muted">There aren&apos;t any yet.</p>
+      ) : (
+        <details className="group">
+          <summary className="cursor-pointer text-meta text-muted">
+            {files.length === 1 ? "Show 1 backup" : `Show ${files.length} backups`}
+          </summary>
+          <ul className="mt-2 flex flex-col divide-y divide-line">
+            {files.map((file) => (
+              <li key={file.name} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 py-2 text-meta">
+                <span className="w-24 flex-none font-medium">{file.reason ? REASON_LABEL[file.reason] : "Other"}</span>
+                <span className="flex-1 text-muted">{file.when}</span>
+                <span className="flex-none text-muted tabular-nums">{file.size}</span>
+                <span className="basis-full break-all font-mono text-[12px] text-muted">{file.name}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
   );
 }
 
