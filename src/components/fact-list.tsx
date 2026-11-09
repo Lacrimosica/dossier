@@ -8,14 +8,15 @@ import { Button } from "@/components/ui/button";
 import { controlClassName } from "@/components/ui/field";
 import { useAutosave } from "@/hooks/use-autosave";
 import { cn } from "@/lib/cn";
-import { createFact, removeFact, restoreFact, saveFact } from "@/lib/fact-actions";
+import { createFact, moveFactBack, moveFactToProfile, removeFact, restoreFact, saveFact } from "@/lib/fact-actions";
 import type { FactItem } from "@/lib/profile";
 
 /**
  * Facts the user tells the AI (PRO-14, APP-15), one text box each: "Add a
  * fact" adds a blank one and focuses it, typing autosaves, and Remove takes
  * effect at once with Undo in the toast. `applicationId` is null for the
- * profile's own.
+ * profile's own. An application's fact can also move to the profile, for
+ * every application to use (.scratch/profile-backprop), again with Undo.
  */
 export function FactList({
   applicationId,
@@ -72,6 +73,26 @@ export function FactList({
     });
   }
 
+  async function move(fact: FactItem, appId: string) {
+    const index = facts.findIndex((entry) => entry.id === fact.id);
+    setFacts((current) => current.filter((entry) => entry.id !== fact.id));
+    const result = await track(moveFactToProfile({ id: fact.id }));
+    if (!result.ok) {
+      setFacts(() => latest.current.toSpliced(Math.min(index, latest.current.length), 0, fact));
+      return toast(result.error);
+    }
+    toast("Moved to your profile's facts, for every application.", {
+      action: {
+        label: "Undo",
+        onClick: async () => {
+          const back = await track(moveFactBack({ id: fact.id, applicationId: appId, sort: result.data.sort }));
+          if (!back.ok) return toast(back.error);
+          setFacts(() => latest.current.toSpliced(Math.min(index, latest.current.length), 0, back.data));
+        },
+      },
+    });
+  }
+
   return (
     <div className="flex flex-col gap-3">
       {facts.length > 0 && (
@@ -85,6 +106,7 @@ export function FactList({
               autoFocus={fact.id === createdId}
               onChange={(text) => setFacts((current) => current.map((entry) => (entry.id === fact.id ? { ...entry, text } : entry)))}
               onRemove={() => void remove(fact)}
+              onMove={applicationId && fact.text.trim() ? () => void move(fact, applicationId) : undefined}
             />
           ))}
         </ol>
@@ -105,6 +127,7 @@ function FactRow({
   autoFocus,
   onChange,
   onRemove,
+  onMove,
 }: {
   fact: FactItem;
   number: number;
@@ -112,6 +135,8 @@ function FactRow({
   autoFocus: boolean;
   onChange: (text: string) => void;
   onRemove: () => void;
+  /** An application's fact with text in it can move to the profile. */
+  onMove?: () => void;
 }) {
   const track = useTrackSave();
   const { flush } = useAutosave(fact, (value) => track(saveFact(value)));
@@ -129,6 +154,21 @@ function FactRow({
         onBlur={flush}
         className={cn(controlClassName, "min-h-[42px] resize-none px-3 py-[9px] leading-[1.5] [field-sizing:content] placeholder:text-muted")}
       />
+      {onMove && (
+        <Button
+          variant="text"
+          size="sm"
+          className="mt-1.5 shrink-0"
+          aria-label={`Move fact ${number} to your profile`}
+          onClick={() => {
+            // What's typed goes first, so the profile gets the fact as it reads.
+            flush();
+            onMove();
+          }}
+        >
+          Move to profile
+        </Button>
+      )}
       <Button variant="danger-text" size="sm" className="mt-1.5" aria-label={`Remove fact ${number}`} onClick={onRemove}>
         Remove
       </Button>

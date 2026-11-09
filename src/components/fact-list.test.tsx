@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { toast } from "@/components/toast";
-import { createFact, removeFact, restoreFact, saveFact } from "@/lib/fact-actions";
+import { createFact, moveFactBack, moveFactToProfile, removeFact, restoreFact, saveFact } from "@/lib/fact-actions";
 import type { FactItem } from "@/lib/profile";
 
 import { FactList } from "./fact-list";
@@ -14,6 +14,8 @@ vi.mock("@/lib/fact-actions", () => ({
   saveFact: vi.fn(async () => ({ ok: true, data: null })),
   removeFact: vi.fn(async () => ({ ok: true, data: { sort: 0 } })),
   restoreFact: vi.fn(),
+  moveFactToProfile: vi.fn(async () => ({ ok: true, data: { applicationId: "app-1", sort: 4 } })),
+  moveFactBack: vi.fn(),
 }));
 vi.mock("@/components/toast", () => ({ toast: vi.fn() }));
 
@@ -88,5 +90,40 @@ describe("FactList (PRO-14, APP-15)", () => {
     expect(removeFact).toHaveBeenCalledWith({ id: "f9" });
     expect(toast).not.toHaveBeenCalled();
     expect(latest).toEqual([]);
+  });
+
+  describe("moving a fact to the profile (.scratch/profile-backprop)", () => {
+    it("is offered only for an application's facts with text in them", () => {
+      const { unmount } = render(<Harness />);
+      expect(screen.queryByRole("button", { name: /^Move fact/ })).not.toBeInTheDocument();
+      unmount();
+      render(<Harness applicationId="app-1" initial={[research, { id: "f3", text: " " }]} />);
+      expect(screen.getByRole("button", { name: "Move fact 1 to your profile" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Move fact 2 to your profile" })).not.toBeInTheDocument();
+    });
+
+    it("moves it out of the list at once, and Undo puts it back in its place", async () => {
+      const user = userEvent.setup();
+      vi.mocked(moveFactBack).mockResolvedValue({ ok: true, data: research });
+      render(<Harness applicationId="app-1" />);
+      await user.click(screen.getByRole("button", { name: "Move fact 1 to your profile" }));
+      expect(moveFactToProfile).toHaveBeenCalledWith({ id: "f1" });
+      expect(latest).toEqual([notice]);
+      expect(toast).toHaveBeenLastCalledWith("Moved to your profile's facts, for every application.", { action: expect.objectContaining({ label: "Undo" }) });
+
+      const [, options] = vi.mocked(toast).mock.lastCall as unknown as [string, { action: { onClick: () => Promise<void> } }];
+      await act(() => options.action.onClick());
+      expect(moveFactBack).toHaveBeenCalledWith({ id: "f1", applicationId: "app-1", sort: 4 });
+      expect(latest).toEqual([research, notice]);
+    });
+
+    it("keeps it and says why when it can't move", async () => {
+      const user = userEvent.setup();
+      vi.mocked(moveFactToProfile).mockResolvedValueOnce({ ok: false, error: "Your profile has this fact already." });
+      render(<Harness applicationId="app-1" />);
+      await user.click(screen.getByRole("button", { name: "Move fact 2 to your profile" }));
+      await waitFor(() => expect(latest).toEqual([research, notice]));
+      expect(toast).toHaveBeenLastCalledWith("Your profile has this fact already.");
+    });
   });
 });
