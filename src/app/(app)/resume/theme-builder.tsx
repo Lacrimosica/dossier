@@ -32,6 +32,23 @@ import {
   type ThemeData,
 } from "@/lib/themes";
 
+import {
+  AlignSketch,
+  ColumnsSketch,
+  DateStyleSketch,
+  DensitySketch,
+  HeaderStyleSketch,
+  HeadingSketch,
+  LayoutSketch,
+  MarkerScopeSketch,
+  MarkerSketch,
+  PeriodSketch,
+  PhotoBackgroundSketch,
+  PhotoPositionSketch,
+  PhotoShapeSketch,
+  SidebarSketch,
+} from "./theme-sketches";
+
 /** A theme being customised: a custom theme's id, or null for a new one. */
 export type ThemeDraft = Omit<ThemeData, "id" | "builtIn"> & { id: string | null };
 
@@ -67,6 +84,7 @@ export function ThemeBuilder({ draft, onChange, onSave, onCancel, saving, hasCut
     ? ACCENTS
     : [{ value: draft.accent, name: accentName(draft.accent) }, ...ACCENTS];
   const split = hasSidebar(draft.layout);
+  const { accent, photoShape, markerStyle } = draft;
 
   return (
     <form
@@ -113,77 +131,123 @@ export function ThemeBuilder({ draft, onChange, onSave, onCancel, saving, hasCut
           </>
         )}
       </Group>
-      <Choices label="Layout" value={draft.layout} options={options(LAYOUTS)} onChange={set("layout")} />
-      {split && <Choices label="Sidebar" value={draft.sidebarStyle} options={options(SIDEBAR_STYLES)} onChange={set("sidebarStyle")} />}
-      <Choices
+      <Tiles label="Layout" value={draft.layout} options={options(LAYOUTS)} onChange={set("layout")} sketch={(value) => <LayoutSketch value={value} accent={accent} />} />
+      {split && (
+        <Tiles
+          label="Sidebar"
+          value={draft.sidebarStyle}
+          options={options(SIDEBAR_STYLES)}
+          onChange={set("sidebarStyle")}
+          sketch={(value) => <SidebarSketch value={value} accent={accent} />}
+        />
+      )}
+      <Tiles
         label="Header"
         value={split ? "LEFT" : draft.align}
         options={options(ALIGNMENTS)}
         onChange={set("align")}
+        sketch={(value) => <AlignSketch value={value} accent={accent} />}
         disabled={split}
         hint={split ? "Sidebar layouts always align the header left." : undefined}
       />
-      <Choices label="Header style" value={draft.headerStyle} options={options(HEADER_STYLES)} onChange={set("headerStyle")} />
-      <Choices
+      <Tiles
+        label="Header style"
+        value={draft.headerStyle}
+        options={options(HEADER_STYLES)}
+        onChange={set("headerStyle")}
+        sketch={(value) => <HeaderStyleSketch value={value} accent={accent} />}
+      />
+      <Tiles
         label="Photo"
         value={draft.photoShape}
         options={options(PHOTO_SHAPES)}
         onChange={set("photoShape")}
+        sketch={(value) => <PhotoShapeSketch value={value} />}
         hint="Your photo from Profile → Basics, while it's shown on resumes."
       />
-      <Choices
+      <Tiles
         label="Photo position"
         // Only sidebar layouts have a sidebar to put it in; the others show it at the end of the header.
         value={!split && draft.photoPosition === PhotoPosition.SIDEBAR ? PhotoPosition.HEADER_END : draft.photoPosition}
         options={options(PHOTO_POSITIONS).filter((option) => split || option.value !== PhotoPosition.SIDEBAR)}
         onChange={set("photoPosition")}
+        sketch={(value) => <PhotoPositionSketch value={value} accent={accent} photoShape={photoShape} />}
       />
-      <Choices
+      <Tiles
         label="Photo background"
         value={draft.photoBackground}
         options={options(PHOTO_BACKGROUNDS)}
         onChange={set("photoBackground")}
+        sketch={(value) => <PhotoBackgroundSketch value={value} accent={accent} photoShape={photoShape} />}
         hint={
           hasCutout
             ? "White or a tint go behind your photo without its background."
             : "White and a tint need your photo without its background: Profile → Basics → Remove background. Until then, resumes show it as taken."
         }
       />
-      <Choices label="Section titles" value={draft.headingStyle} options={options(HEADING_STYLES)} onChange={set("headingStyle")} />
-      <Choices label="Dates" value={draft.dateStyle} options={options(DATE_STYLES)} onChange={set("dateStyle")} />
+      <Tiles
+        label="Section titles"
+        value={draft.headingStyle}
+        options={options(HEADING_STYLES)}
+        onChange={set("headingStyle")}
+        sketch={(value) => <HeadingSketch value={value} accent={accent} />}
+      />
+      <Tiles
+        label="Dates"
+        value={draft.dateStyle}
+        options={options(DATE_STYLES)}
+        onChange={set("dateStyle")}
+        sketch={(value) => <DateStyleSketch value={value} accent={accent} />}
+      />
       <Choices label="Date format" value={draft.dateFormat} options={options(DATE_FORMATS)} onChange={set("dateFormat")} />
-      <Choices
+      <Tiles
         label="Period"
         value={draft.periodDisplay}
         options={options(PERIOD_DISPLAYS)}
         onChange={set("periodDisplay")}
+        sketch={(value) => <PeriodSketch value={value} accent={accent} />}
         hint="For roles: their dates, how long each lasted (“2 yrs 3 mths”), or both."
       />
-      <Choices
+      <Tiles
         label="Education"
         value={draft.educationColumns}
         options={options(EDUCATION_COLUMNS)}
         onChange={set("educationColumns")}
+        sketch={(value) => <ColumnsSketch value={value} accent={accent} />}
         hint="Degrees, one under another or side by side."
       />
-      <Choices
+      <Tiles
         label="Courses"
         value={draft.courseColumns}
         options={options(COURSE_COLUMNS)}
         onChange={set("courseColumns")}
+        sketch={(value) => <ColumnsSketch value={value} accent={accent} />}
         hint="Courses & certificates, one under another or side by side."
       />
-      <Choices
+      <Tiles
         label="Block markers"
         value={draft.markerStyle}
         options={options(MARKER_STYLES)}
         onChange={set("markerStyle")}
+        sketch={(value) => <MarkerSketch value={value} accent={accent} />}
         hint="Shows where a block of content starts and ends, across pages too."
       />
       {draft.markerStyle !== MarkerStyle.NONE && (
-        <Choices label="Mark" value={draft.markerScope} options={options(MARKER_SCOPES)} onChange={set("markerScope")} />
+        <Tiles
+          label="Mark"
+          value={draft.markerScope}
+          options={options(MARKER_SCOPES)}
+          onChange={set("markerScope")}
+          sketch={(value) => <MarkerScopeSketch value={value} accent={accent} markerStyle={markerStyle} />}
+        />
       )}
-      <Choices label="Spacing" value={draft.density} options={options(DENSITIES)} onChange={set("density")} />
+      <Tiles
+        label="Spacing"
+        value={draft.density}
+        options={options(DENSITIES)}
+        onChange={set("density")}
+        sketch={(value) => <DensitySketch value={value} accent={accent} />}
+      />
       <div className="flex gap-2 pt-1.5">
         <Button type="submit" className="flex-1" disabled={saving}>
           {saving ? "Saving…" : "Save theme"}
@@ -287,6 +351,70 @@ function Choices<T extends string>({
               )}
               style={option.font ? { fontFamily: option.font } : undefined}
             >
+              {option.label}
+            </RadioGroup.Item>
+          ))}
+        </RadioGroup.Root>
+      )}
+    </Group>
+  );
+}
+
+/**
+ * One choice out of a few, each shown as a small drawing of what it does
+ * (theme-sketches.tsx) with its name underneath, so a setting reads at a
+ * glance rather than by its wording. A radio group underneath, named by the
+ * words alone; the drawings are decoration.
+ */
+function Tiles<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+  disabled,
+  hint,
+  sketch,
+}: {
+  label: string;
+  value: T;
+  options: { value: T; label: string }[];
+  onChange: (value: T) => void;
+  disabled?: boolean;
+  hint?: string;
+  sketch: (value: T) => ReactNode;
+}) {
+  return (
+    <Group label={label} hint={hint}>
+      {(labelId) => (
+        <RadioGroup.Root
+          aria-labelledby={labelId}
+          orientation="horizontal"
+          value={value}
+          onValueChange={(next) => onChange(next as T)}
+          disabled={disabled}
+          // Four options sit two by two, bigger; the rest three to a row.
+          className={cn("grid gap-x-2.5 gap-y-3", options.length === 4 ? "grid-cols-2" : "grid-cols-3")}
+        >
+          {options.map((option) => (
+            <RadioGroup.Item
+              key={option.value}
+              value={option.value}
+              className={cn(
+                "group/tile flex flex-col gap-1.5 rounded-control text-left text-xs leading-snug text-muted hover:text-ink",
+                "data-[state=checked]:font-medium data-[state=checked]:text-ink",
+                "disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted",
+              )}
+            >
+              <span
+                aria-hidden
+                className={cn(
+                  "block overflow-hidden rounded-control ring-1 ring-line-field group-hover/tile:ring-line-strong",
+                  "group-data-[state=checked]/tile:ring-2 group-data-[state=checked]/tile:ring-primary",
+                  "group-disabled/tile:group-hover/tile:ring-line-field",
+                )}
+              >
+                {sketch(option.value)}
+              </span>
               {option.label}
             </RadioGroup.Item>
           ))}

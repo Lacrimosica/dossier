@@ -54,6 +54,16 @@ describe("ThemeBuilder", () => {
     expect(within(group("Spacing")).getByRole("radio", { name: "Regular" })).toBeChecked();
   });
 
+  it("draws what each layout choice does, named by its words alone", () => {
+    renderBuilder();
+    const singleColumn = within(group("Layout")).getByRole("radio", { name: "Single column" });
+    const drawing = singleColumn.querySelector("svg");
+    expect(drawing).toBeInTheDocument();
+    expect(drawing!.closest("[aria-hidden]")).not.toBeNull();
+    // The part a setting changes is drawn in the draft's accent.
+    expect(within(group("Section titles")).getByRole("radio", { name: "Accent bar" }).querySelector('[fill="#7a3b2e"]')).not.toBeNull();
+  });
+
   it("lists serifs, then sans, then mono", () => {
     renderBuilder();
     expect(within(group("Body font")).getAllByRole("radio").map((radio) => radio.textContent)).toEqual([

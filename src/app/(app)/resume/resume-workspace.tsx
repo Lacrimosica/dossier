@@ -12,6 +12,7 @@ import { buttonClassName } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import type { PaperSize } from "@/generated/prisma/enums";
+import { cn } from "@/lib/cn";
 import type { ProfileData } from "@/lib/profile";
 import { saveFile } from "@/lib/save-file";
 import { pagesInWords } from "@/lib/settings";
@@ -207,11 +208,15 @@ export function ResumeWorkspace({ profile, themes: initialThemes, usage, baseThe
         </DocumentPreview>
         {/* relative: the radio groups' hidden form inputs are absolutely
             positioned; without it they hang off main, below the panel's
-            scroll, and stretch the window. */}
+            scroll, and stretch the window. Customizing widens it, so the
+            setting tiles are big enough to read at a glance. */}
         <aside
           ref={panelArea}
           aria-label="Theme"
-          className="relative flex flex-[1_0_300px] flex-col border-t border-line bg-paper px-7 pt-7 pb-12 @min-[780px]:overflow-y-auto @min-[780px]:border-t-0 @min-[780px]:border-l"
+          className={cn(
+            "relative flex flex-col border-t border-line bg-paper px-7 pt-7 pb-12 @min-[780px]:overflow-y-auto @min-[780px]:border-t-0 @min-[780px]:border-l",
+            panel === "customize" ? "flex-[1_0_300px] @min-[780px]:flex-[0_0_400px]" : "flex-[1_0_300px]",
+          )}
         >
           <Tabs value={panel} onValueChange={(value) => openPanel(value as Panel)} className="flex flex-col gap-6">
             <TabsList variant="segmented">
