@@ -29,7 +29,8 @@ import { applyProfileChanges, undoProfileChanges } from "@/lib/profile-changes-a
 import { loadProfile } from "@/lib/profile-data";
 import { findOrCreateSkill } from "@/lib/profile-entries";
 import { loadSettings } from "@/lib/settings-data";
-import { cleanSkills, cleanUnitText, isBulletUnit, isPublicationUnit, sameSkills, targetName, unitName, unitSkills, unitTitle } from "@/lib/unit-text";
+import { similarBullet } from "@/lib/similar-bullet";
+import { bulletLines, cleanSkills, cleanUnitText, isBulletUnit, isPublicationUnit, sameSkills, targetName, unitName, unitSkills, unitTitle } from "@/lib/unit-text";
 
 const GONE = "That application no longer exists.";
 const PART_GONE = "That part of the document no longer exists. Reload the page to see what's there now.";
@@ -556,6 +557,85 @@ export const undoAddToProfile = action(z.object({ undo: z.array(undoStepSchema).
   revalidatePath("/", "layout");
   return { message: kept === 0 ? "Undone." : plural(kept, "Undone, except one entry you changed since.", "Undone, except # entries you changed since.") };
 });
+
+/** A role's or project's unit on the tailored resume, with its profile entry and the entry's version. */
+async function pointsSource(id: string, unitId: string) {
+  const application = await prisma.application.findUnique({
+    where: { id },
+    select: { language: true, documents: { where: { kind: DocumentKind.RESUME }, select: { units: true } } },
+  });
+  if (!application) throw new ActionError(GONE);
+  const units = unitsSchema.safeParse(application.documents[0]?.units);
+  const unit = units.success ? units.data.find((entry) => entry.id === unitId) : undefined;
+  if (!unit || !isBulletUnit(unitId)) throw new ActionError(PART_GONE);
+  const entryId = unitId.slice(unitId.indexOf(":") + 1);
+  const section = unitId.startsWith("experience:") ? ("experience" as const) : ("projects" as const);
+  const query = { where: { id: entryId }, select: { updatedAt: true, bullets: true } };
+  const entry = section === "experience" ? await prisma.experience.findUnique(query) : await prisma.project.findUnique(query);
+  if (!entry) throw new ActionError(`That ${section === "experience" ? "role" : "project"} isn't in your profile any more.`);
+  return { application, unit, section, entryId, entry };
+}
+
+/** The fact guard's marks (E6-6) that a line still has. */
+const marksIn = (line: string, unverified: readonly string[] = []) => unverified.filter((word) => line.toLowerCase().includes(word.trim().toLowerCase()));
+
+/**
+ * What "Save points to profile…" shows (.scratch/profile-backprop): the unit's
+ * lines, which of them read like a bullet the profile entry has already
+ * (similarBullet, started unticked), the fact guard's marks in each, the
+ * entry's version, so a save after a change in the profile is refused, and
+ * whether the resume is in the profile's language.
+ */
+export const pointsForProfile = action(z.object({ id: z.string().min(1), unitId: z.string().min(1) }), async ({ id, unitId }) => {
+  const { application, unit, entry } = await pointsSource(id, unitId);
+  const { resumeLanguage } = await loadSettings();
+  const own = entry.bullets.split("\n").filter((line) => line.trim());
+  const lines = bulletLines(unit.text)
+    .split("\n")
+    .filter(Boolean)
+    .map((text) => ({ text, similar: similarBullet(text, own), marked: marksIn(text, unit.unverified) }));
+  return {
+    lines,
+    version: entry.updatedAt.toISOString(),
+    sameLanguage: inProfileLanguage(application.language, resumeLanguage),
+    resumeLanguage: application.language.trim() || "English",
+    profileLanguage: resumeLanguage ?? "English",
+  };
+});
+
+/**
+ * "Save to profile" in that dialog: the picked lines, as the person left
+ * them, go after the profile entry's own bullets (addBullets). Refused when
+ * the entry was saved since `version`; in strict mode, a line that still has
+ * a word the fact guard marked needs `confirmed`. Undo is undoAddToProfile.
+ */
+export const saveBulletsToProfile = action(
+  z.object({
+    id: z.string().min(1),
+    unitId: z.string().min(1),
+    bullets: z.array(z.string().max(1000)).min(1).max(50),
+    version: z.string().min(1),
+    confirmed: z.boolean().default(false),
+  }),
+  async ({ id, unitId, bullets, version, confirmed }) => {
+    const { unit, section, entryId } = await pointsSource(id, unitId);
+    const lines = bulletLines(bullets.join("\n")).split("\n").filter(Boolean);
+    if (lines.length === 0) throw new ActionError("Pick a point to save first.");
+    const [profile, { strict }] = await Promise.all([loadProfile(), loadSettings()]);
+    if (strict && !confirmed && lines.some((line) => marksIn(line, unit.unverified).length > 0)) {
+      throw new ActionError("Check the marked words first: your profile doesn't have them, and the AI wrote them on this resume.");
+    }
+    const checked = checkProfileChanges(profile, [{ kind: "addBullets", section, id: entryId, bullets: lines }]);
+    if (checked.changes.length === 0) throw new ActionError(checked.refused[0]?.reason ?? "Your profile has those points already.");
+    const { applied, undo } = await applyProfileChanges(prisma, checked.changes, { [`${section}:${entryId}`]: version });
+    if (applied.length === 0) {
+      throw new ActionError(`This ${section === "experience" ? "role" : "project"} changed in your profile since you opened this. Close it and try again.`);
+    }
+    revalidatePath("/", "layout");
+    const added = (checked.changes[0] as { bullets: string[] }).bullets.length;
+    return { undo, message: plural(added, "Saved the point to your profile.", "Saved # points to your profile.") };
+  },
+);
 
 // ─── Versions (E8-10, APP-13) ────────────────────────────────────────────────
 

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Switch } from "radix-ui";
-import { useEffect, useId, useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
 
 import { plainGroup, plainUnit, type GroupRenderer, type UnitRenderer } from "@/components/documents/document-page";
 import { DocumentPreview } from "@/components/documents/document-preview";
@@ -74,6 +74,7 @@ import { RefinePanel, type ChatEntry } from "./refine-panel";
 import { StatusControl } from "./status-control";
 import { ThemeMenu } from "./theme-menu";
 import type { AddToProfileOptions } from "./not-in-profile";
+import { SavePointsDialog } from "./save-points-dialog";
 import { byPageLimit, TrimmedNotice } from "./trimmed-notice";
 
 import { aboutWords, type Tab } from "./tabs";
@@ -249,6 +250,9 @@ export function ApplicationView({
   const [target, setTarget] = useState<Target | null>(null);
   // E8-10: the document whose history is open, and an earlier version shown in its place.
   const [historyOf, setHistoryOf] = useState<DocumentKind | null>(null);
+  /** The role or project whose points "To profile" is saving (.scratch/profile-backprop). */
+  const [pointsOf, setPointsOf] = useState<Unit | null>(null);
+  const closePoints = useCallback(() => setPointsOf(null), []);
   const [viewing, setViewing] = useState<ViewedVersion | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [reply, setReply] = useState<Rewrite | null>(refining ? { jobId: refining, revision: 0 } : null);
@@ -607,6 +611,10 @@ export function ApplicationView({
       if (!result.ok) toast(result.error);
     });
 
+  /** Whether a resume unit is a role or project the profile still has, whose points can go back to it. */
+  const inProfile = (unitId: string) =>
+    profile.experience.some((entry) => `experience:${entry.id}` === unitId) || profile.projects.some((entry) => `project:${entry.id}` === unitId);
+
   /** The document's units, with texts being saved in place. */
   const shown = (kind: DocumentKind, units: Unit[]) =>
     units.map((unit) => {
@@ -650,6 +658,7 @@ export function ApplicationView({
           // The chat only edits parts the letter stores.
           onAskAi={written && stored.has(id) ? () => askAbout(kind, [unit]) : undefined}
           onLeaveOut={kind === DocumentKind.RESUME ? () => leaveOut(unit) : undefined}
+          onSaveToProfile={kind === DocumentKind.RESUME && inProfile(unit.id) ? () => setPointsOf(unit) : undefined}
         >
           {children}
         </UnitFrame>
@@ -920,6 +929,7 @@ export function ApplicationView({
           <NotesTab applicationId={application.id} activity={activity} />
         </TabsContent>
 
+        {pointsOf && <SavePointsDialog applicationId={application.id} unit={pointsOf} strict={strict} onClose={closePoints} />}
         <VersionHistory
           applicationId={application.id}
           document={historyOf}

@@ -1,6 +1,6 @@
 # 04 — Save points to profile
 
-Status: needs-triage
+Status: done
 
 Spec: `../spec.md` ("Save points to profile…", "Language", "Actions": `saveBulletsToProfile`).
 
@@ -19,3 +19,14 @@ Independent of 01 to 03.
 - db tests: appends after the entry's own bullets, refuses a stale version, undo removes them.
 - Component tests: pre-unticked lines, editing a line, the strict-mode gate, the language note.
 - lint, typecheck and tests pass.
+
+## Comments
+
+Built: `similarBullet()` (`src/lib/similar-bullet.ts`), the `pointsForProfile` and `saveBulletsToProfile` actions, `SavePointsDialog` (`save-points-dialog.tsx`), and a "To profile" button in the unit toolbar for roles and projects the profile still has. Tests: 4 pure, 5 db, 6 dialog, 1 view.
+
+Decided while building:
+- The dialog loads its lines from `pointsForProfile` when it opens. That's also where it gets the entry's `updatedAt` for the stale check, so the view didn't need new data.
+- It's a toolbar button ("To profile") rather than a menu item, because the unit toolbar is a row of buttons.
+- A line counts as marked while it still contains a word from the unit's `unverified` list. Editing the word out lifts the mark, on the client and the server alike, so "or an edit" from the spec needs no special case.
+- When the languages differ, the dialog only shows a note for now and saves as written. 05 adds "Add with the profile chat".
+- Undo reuses `undoAddToProfile`.

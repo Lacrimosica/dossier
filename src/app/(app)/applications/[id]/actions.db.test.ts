@@ -10,12 +10,14 @@ import {
   clearChat,
   deleteNote,
   leaveOutUnit,
+  pointsForProfile,
   listVersions,
   loadVersion,
   putBackTrimmed,
   restoreNote,
   restoreUnit,
   restoreVersion,
+  saveBulletsToProfile,
   saveUnit,
   sendMessage,
   setApplicationTheme,
@@ -735,6 +737,77 @@ describe("addToProfile (.scratch/profile-backprop)", () => {
 
   it("says so when the application is gone", async () => {
     expect(await addToProfile({ id: "gone", keys: ["skill:go"] })).toEqual({ ok: false, error: "That application no longer exists." });
+  });
+});
+
+describe("saving a role's points to the profile (.scratch/profile-backprop)", () => {
+  const bullets = async () => (await prisma().experience.findUniqueOrThrow({ where: { id: "e1" } })).bullets;
+
+  beforeEach(async () => {
+    await prisma().experience.create({ data: { id: "e1", role: "Designer", company: "Northwind", bullets: "Led the redesign of the customer portal\nBuilt the design system" } });
+    await prisma().document.updateMany({
+      where: { applicationId: "app-1", kind: "RESUME" },
+      data: { units: [resume[0], { ...resume[1], text: "Led the redesign of the customer portal\nRan user interviews with 40 clinics", unverified: ["40"] }] },
+    });
+  });
+
+  it("lists the unit's lines, marking the ones the entry has already and the fact guard's words", async () => {
+    const result = await pointsForProfile({ id: "app-1", unitId: "experience:e1" });
+    expect(result).toEqual({
+      ok: true,
+      data: {
+        lines: [
+          { text: "Led the redesign of the customer portal", similar: true, marked: [] },
+          { text: "Ran user interviews with 40 clinics", similar: false, marked: ["40"] },
+        ],
+        version: expect.any(String),
+        sameLanguage: true,
+        resumeLanguage: "English",
+        profileLanguage: "English",
+      },
+    });
+  });
+
+  it("adds the picked lines after the entry's own, and undoes it", async () => {
+    await prisma().setting.create({ data: { key: "strict", value: "false" } });
+    const loaded = await pointsForProfile({ id: "app-1", unitId: "experience:e1" });
+    if (!loaded.ok) throw new Error(loaded.error);
+    const saved = await saveBulletsToProfile({ id: "app-1", unitId: "experience:e1", bullets: ["Ran user interviews with 40 clinics"], version: loaded.data.version });
+    expect(saved).toMatchObject({ ok: true, data: { message: "Saved the point to your profile." } });
+    expect(await bullets()).toBe("Led the redesign of the customer portal\nBuilt the design system\nRan user interviews with 40 clinics");
+    if (!saved.ok) throw new Error(saved.error);
+    await undoAddToProfile({ undo: saved.data.undo });
+    expect(await bullets()).toBe("Led the redesign of the customer portal\nBuilt the design system");
+  });
+
+  it("in strict mode, needs the person's say-so for a line with a marked word, unless they edited it out", async () => {
+    const loaded = await pointsForProfile({ id: "app-1", unitId: "experience:e1" });
+    if (!loaded.ok) throw new Error(loaded.error);
+    const { version } = loaded.data;
+    expect(await saveBulletsToProfile({ id: "app-1", unitId: "experience:e1", bullets: ["Ran user interviews with 40 clinics"], version })).toMatchObject({
+      ok: false,
+      error: expect.stringMatching(/^Check the marked words/),
+    });
+    expect(await saveBulletsToProfile({ id: "app-1", unitId: "experience:e1", bullets: ["Ran user interviews with clinics"], version })).toMatchObject({ ok: true });
+  });
+
+  it("refuses when the entry changed in the profile since the dialog opened", async () => {
+    const loaded = await pointsForProfile({ id: "app-1", unitId: "experience:e1" });
+    if (!loaded.ok) throw new Error(loaded.error);
+    await prisma().experience.update({ where: { id: "e1" }, data: { role: "Senior designer" } });
+    expect(await saveBulletsToProfile({ id: "app-1", unitId: "experience:e1", bullets: ["Ran user interviews"], version: loaded.data.version })).toMatchObject({
+      ok: false,
+      error: "This role changed in your profile since you opened this. Close it and try again.",
+    });
+  });
+
+  it("says so for lines the entry has word for word, a unit that isn't a role, and an entry that's gone", async () => {
+    const loaded = await pointsForProfile({ id: "app-1", unitId: "experience:e1" });
+    if (!loaded.ok) throw new Error(loaded.error);
+    expect(await saveBulletsToProfile({ id: "app-1", unitId: "experience:e1", bullets: ["Built the design system"], version: loaded.data.version })).toMatchObject({ ok: false });
+    expect(await pointsForProfile({ id: "app-1", unitId: "summary" })).toMatchObject({ ok: false });
+    await prisma().experience.delete({ where: { id: "e1" } });
+    expect(await pointsForProfile({ id: "app-1", unitId: "experience:e1" })).toEqual({ ok: false, error: "That role isn't in your profile any more." });
   });
 });
 

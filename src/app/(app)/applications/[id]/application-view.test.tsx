@@ -64,6 +64,8 @@ vi.mock("./actions", () => ({
   addFromProfile: vi.fn(async () => ({ ok: true, data: { unitId: "skills" } })),
   addToProfile: vi.fn(async () => ({ ok: true, data: { undo: [{ kind: "removeSkills", ids: ["s9"] }], applied: 1, message: "Added Go to your profile." } })),
   undoAddToProfile: vi.fn(async () => ({ ok: true, data: { message: "Undone." } })),
+  pointsForProfile: vi.fn(async () => ({ ok: true, data: { lines: [{ text: "Led the portal", similar: false, marked: [] }], version: "v1", sameLanguage: true, resumeLanguage: "English", profileLanguage: "English" } })),
+  saveBulletsToProfile: vi.fn(),
   listVersions: vi.fn(async () => ({ ok: true, data: [] })),
   loadVersion: vi.fn(),
   restoreVersion: vi.fn(async () => ({ ok: true, data: null, toast: "Restored the resume as it was then." })),
@@ -1365,5 +1367,17 @@ describe("what's on the resume but not in the profile (.scratch/profile-backprop
     unmount();
     render(<ApplicationView {...props} application={{ ...props.application, language: "Italian" }} resumeLanguage="Italian" resume={resume} />);
     expect(screen.getByRole("button", { name: "On this resume, not in your profile · 1" })).toBeInTheDocument();
+  });
+});
+
+describe("To profile on a role (.scratch/profile-backprop)", () => {
+  it("opens the dialog for a role the profile has, and not for other parts", async () => {
+    const user = userEvent.setup();
+    render(<ApplicationView {...props} />);
+    const role = props.profile.experience[0];
+    expect(screen.queryByRole("button", { name: /^Save points from the Summary/ })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: `Save points from the ${role.company} role to your profile` }));
+    expect(await screen.findByRole("dialog", { name: "Save points to your profile" })).toBeInTheDocument();
+    expect(await screen.findByRole("textbox", { name: "Point 1" })).toHaveValue("Led the portal");
   });
 });
