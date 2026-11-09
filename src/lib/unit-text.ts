@@ -15,6 +15,16 @@ export function bulletLines(text: string): string {
     .join("\n");
 }
 
+/**
+ * The items of a resume's line of text (skills, languages, interests), however
+ * it was edited: split on the separators people use, and also on commas, so a
+ * name with a comma in it is found whole as well as in pieces.
+ */
+export function lineItems(text: string): string[] {
+  const parts = text.split(/[·•|;\n]/);
+  return [...parts, ...parts.flatMap((part) => part.split(","))].map((part) => part.trim()).filter(Boolean);
+}
+
 /** Whether a unit holds a role or a project, whose text is a list of bullets. */
 export function isBulletUnit(unitId: string): boolean {
   return unitId.startsWith("experience:") || unitId.startsWith("project:");

@@ -3,7 +3,7 @@ import { publicationLabel } from "@/lib/citation";
 import { languagesLine, type DocumentLabels } from "@/lib/document-labels";
 import { spokenLanguageName } from "@/lib/languages";
 import { resumeCourses, resumePublications, sameName, type ProfileData } from "@/lib/profile";
-import { bulletLines, educationUnitLabel, projectUnitLabel, roleUnitLabel } from "@/lib/unit-text";
+import { bulletLines, educationUnitLabel, lineItems, projectUnitLabel, roleUnitLabel } from "@/lib/unit-text";
 
 // What the profile has and a tailored resume doesn't. Document.trimmed only
 // knows what the page limit or "Leave out" took off, so this is worked out by
@@ -23,12 +23,6 @@ type LineUnitId = keyof typeof LINE_UNITS;
 /** The parts of a resume in the order tailoring writes them, for a new part with nothing of its kind to sit by. */
 const SECTIONS = ["headline", "summary", "experience:", "project:", "skills", "education:", "course:", "publication:", "languages", "interests"];
 const sectionOf = (unitId: string) => SECTIONS.findIndex((section) => (section.endsWith(":") ? unitId.startsWith(section) : unitId === section));
-
-/** The items of a line of text, however it was edited; a name with a comma in it stays whole too. */
-function lineItems(text: string): string[] {
-  const parts = text.split(/[·•|;\n]/);
-  return [...parts, ...parts.flatMap((part) => part.split(","))].map((part) => part.trim()).filter(Boolean);
-}
 
 /**
  * What's in the profile but not on the resume, and not listed already in
