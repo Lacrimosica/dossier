@@ -28,6 +28,8 @@ beforeEach(async () => {
             units: [
               { id: "experience:e1", label: "Northwind role", text: "- Guidato il redesign\nCondotto interviste\n\nFormato due designer" },
               { id: "project:p1", label: "Tidewater tokens project", text: "Built the tokens" },
+              { id: "summary", label: "Summary", text: " Designer per la sanità. " },
+              { id: "interests", label: "Interests", text: "Escursionismo · Scacchi · Cucina" },
             ],
           },
         ],
@@ -54,6 +56,15 @@ describe("profileChatDraft (.scratch/profile-backprop)", () => {
     expect(await profileChatDraft({ applicationId: "app-1", from: "project:p1", lines: [] })).toBe(
       "Add these points to my project Tidewater tokens, in my profile's language:\n- Built the tokens",
     );
+  });
+
+  it("asks to use the summary, or add the picked interests, in the profile's language", async () => {
+    expect(await profileChatDraft({ applicationId: "app-1", from: "summary", lines: [] })).toBe("Use this as my profile's summary, in my profile's language:\nDesigner per la sanità.");
+    expect(await profileChatDraft({ applicationId: "app-1", from: "interests", lines: [] })).toBe(
+      "Add these interests to my profile, in my profile's language: Escursionismo, Scacchi, Cucina",
+    );
+    expect(await profileChatDraft({ applicationId: "app-1", from: "interests", lines: [2, 0] })).toBe("Add these interests to my profile, in my profile's language: Cucina, Escursionismo");
+    expect(await profileChatDraft({ applicationId: "app-1", from: "headline", lines: [] })).toBeNull();
   });
 
   it("brings the request a declined Refine reply turned down", async () => {

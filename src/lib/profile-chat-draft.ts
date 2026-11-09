@@ -12,6 +12,16 @@ import { bulletLines } from "@/lib/unit-text";
 
 export type ChatDraftSource = { applicationId: string; from: string; lines: number[] };
 
+const TEXT_ASKS = { headline: "Use this as my profile's headline", summary: "Use this as my profile's summary" } as const;
+const LIST_ASKS = { skills: "Add these skills to my profile", languages: "Add these languages to my profile", interests: "Add these interests to my profile" } as const;
+
+/** A Skills, Languages or Interests line in its parts, as "To profile" numbers them. */
+const listParts = (text: string) =>
+  text
+    .split(/[·•|;\n]/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+
 /** `?chat=<application>&from=<unit or message>&lines=0,2`, or null without one. */
 export function chatDraftSource(params: Record<string, string | string[] | undefined>): ChatDraftSource | null {
   const one = (value: string | string[] | undefined) => (Array.isArray(value) ? value[0] : value)?.trim() ?? "";
@@ -28,7 +38,9 @@ export function chatDraftSource(params: Record<string, string | string[] | undef
 
 /**
  * The message to start the profile chat with, not sent: from a role's or
- * project's points on a tailored resume, those lines; from a Refine reply
+ * project's points on a tailored resume, those lines; from its headline or
+ * summary, that text; from its Skills, Languages or Interests, those items
+ * (all, or the ones numbered); from a Refine reply
  * that said the profile lacks something, the request that was turned down.
  * Null when the application, unit or message isn't there any more, and the
  * chat opens empty.
@@ -39,6 +51,20 @@ export async function profileChatDraft({ applicationId, from, lines }: ChatDraft
     select: { company: true, documents: { where: { kind: DocumentKind.RESUME }, select: { units: true } } },
   });
   if (!application) return null;
+
+  // The headline or summary, to write in the profile's language; picked items
+  // of the Skills, Languages or Interests line, by their place in it.
+  if (from in TEXT_ASKS || from in LIST_ASKS) {
+    const units = unitsSchema.safeParse(application.documents[0]?.units);
+    const unit = units.success ? units.data.find((entry) => entry.id === from) : undefined;
+    const text = unit?.text.trim();
+    if (!text) return null;
+    if (from in TEXT_ASKS) return `${TEXT_ASKS[from as keyof typeof TEXT_ASKS]}, in my profile's language:\n${text}`;
+    const all = listParts(text);
+    const picked = lines.length > 0 ? lines.flatMap((index) => all[index] ?? []) : all;
+    if (picked.length === 0) return null;
+    return `${LIST_ASKS[from as keyof typeof LIST_ASKS]}, in my profile's language: ${picked.join(", ")}`;
+  }
 
   if (from.startsWith("experience:") || from.startsWith("project:")) {
     const units = unitsSchema.safeParse(application.documents[0]?.units);

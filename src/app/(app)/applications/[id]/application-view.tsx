@@ -77,6 +77,7 @@ import { StatusControl } from "./status-control";
 import { ThemeMenu } from "./theme-menu";
 import type { AddToProfileOptions } from "./not-in-profile";
 import { SavePointsDialog } from "./save-points-dialog";
+import { isListUnit, isTextUnit, LIST_UNITS, SaveListDialog, SaveTextDialog } from "./save-section-dialog";
 import { byPageLimit, TrimmedNotice } from "./trimmed-notice";
 
 import { aboutWords, type Tab } from "./tabs";
@@ -257,6 +258,8 @@ export function ApplicationView({
   /** The role or project whose points "To profile" is saving (.scratch/profile-backprop). */
   const [pointsOf, setPointsOf] = useState<Unit | null>(null);
   const closePoints = useCallback(() => setPointsOf(null), []);
+  /** The Skills, Languages or Interests line, headline or summary that "To profile" is saving. */
+  const [sectionOf, setSectionOf] = useState<Unit | null>(null);
   const [viewing, setViewing] = useState<ViewedVersion | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [reply, setReply] = useState<Rewrite | null>(refining ? { jobId: refining, revision: 0 } : null);
@@ -625,6 +628,23 @@ export function ApplicationView({
   const inProfile = (unitId: string) =>
     profile.experience.some((entry) => `experience:${entry.id}` === unitId) || profile.projects.some((entry) => `project:${entry.id}` === unitId);
 
+  /**
+   * What "To profile" does on a resume unit, or nothing when there's nothing
+   * to save: a role's or project's points; what a Skills, Languages or
+   * Interests line has that the profile doesn't (interests in another language
+   * go to the profile chat); a headline or summary that differs from the profile's.
+   */
+  const toProfile = (unit: Unit): (() => void) | undefined => {
+    if (inProfile(unit.id)) return () => setPointsOf(unit);
+    if (isListUnit(unit.id)) {
+      const some = notInProfile.some((item) => item.key.startsWith(LIST_UNITS[unit.id as keyof typeof LIST_UNITS]));
+      const viaChat = unit.id === "interests" && !sameLanguage && unit.text.trim() !== "";
+      return some || viaChat ? () => setSectionOf(unit) : undefined;
+    }
+    if (isTextUnit(unit.id) && unit.text.trim() && unit.text.trim() !== profile.basics[unit.id].trim()) return () => setSectionOf(unit);
+    return undefined;
+  };
+
   /** The document's units, with texts being saved in place. */
   const shown = (kind: DocumentKind, units: Unit[]) =>
     units.map((unit) => {
@@ -668,7 +688,7 @@ export function ApplicationView({
           // The chat only edits parts the letter stores.
           onAskAi={written && stored.has(id) ? () => askAbout(kind, [unit]) : undefined}
           onLeaveOut={kind === DocumentKind.RESUME ? () => leaveOut(unit) : undefined}
-          onSaveToProfile={kind === DocumentKind.RESUME && inProfile(unit.id) ? () => setPointsOf(unit) : undefined}
+          onSaveToProfile={kind === DocumentKind.RESUME ? toProfile(unit) : undefined}
         >
           {children}
         </UnitFrame>
@@ -692,9 +712,8 @@ export function ApplicationView({
 
   const resumeUnits = resume && shown(DocumentKind.RESUME, resume.units);
   const notOnResume = resume ? offResume(profile, resume.units, resume.trimmed ?? [], documentLabels(application.language)) : [];
-  const notInProfile = resume
-    ? onResumeOnly(profile, resume.units, documentLabels(application.language), { sameLanguage: inProfileLanguage(application.language, resumeLanguage) })
-    : [];
+  const sameLanguage = inProfileLanguage(application.language, resumeLanguage);
+  const notInProfile = resume ? onResumeOnly(profile, resume.units, documentLabels(application.language), { sameLanguage }) : [];
   // Every part of the letter, those it doesn't store yet as they've always been drawn (E8-11).
   const letterUnits =
     letter &&
@@ -946,6 +965,27 @@ export function ApplicationView({
         </TabsContent>
 
         {pointsOf && <SavePointsDialog applicationId={application.id} unit={pointsOf} strict={strict} onClose={closePoints} />}
+        {sectionOf && isListUnit(sectionOf.id) && (
+          <SaveListDialog
+            applicationId={application.id}
+            unit={sectionOf}
+            items={notInProfile.filter((item) => item.key.startsWith(LIST_UNITS[sectionOf.id as keyof typeof LIST_UNITS]))}
+            strict={strict}
+            sameLanguage={sameLanguage}
+            onAdd={addBackToProfile}
+            onClose={() => setSectionOf(null)}
+          />
+        )}
+        {sectionOf && isTextUnit(sectionOf.id) && (
+          <SaveTextDialog
+            applicationId={application.id}
+            unit={{ ...sectionOf, id: sectionOf.id }}
+            current={profile.basics[sectionOf.id]}
+            strict={strict}
+            sameLanguage={sameLanguage}
+            onClose={() => setSectionOf(null)}
+          />
+        )}
         <VersionHistory
           applicationId={application.id}
           document={historyOf}

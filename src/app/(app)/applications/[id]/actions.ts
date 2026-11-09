@@ -652,6 +652,39 @@ export const saveBulletsToProfile = action(
   },
 );
 
+/** The resume's texts that stand for a basics field of the profile, by unit id. */
+const TEXT_UNITS = { headline: "headline", summary: "summary" } as const;
+
+/**
+ * "To profile" on a tailored resume's headline or summary: the text, as the
+ * person left it, replaces the profile's (setBasics). In strict mode a text
+ * that still has a word the fact guard marked needs `confirmed`. The old text
+ * comes back with the toast's Undo (undoAddToProfile).
+ */
+export const saveTextToProfile = action(
+  z.object({ id: z.string().min(1), unitId: z.enum(["headline", "summary"]), text: z.string().max(5000), confirmed: z.boolean().default(false) }),
+  async ({ id, unitId, text, confirmed }) => {
+    const value = text.trim();
+    if (!value) throw new ActionError("Write something to save first.");
+    const application = await prisma.application.findUnique({ where: { id }, select: { documents: { where: { kind: DocumentKind.RESUME }, select: { units: true } } } });
+    if (!application) throw new ActionError(GONE);
+    const units = unitsSchema.safeParse(application.documents[0]?.units);
+    const unit = units.success ? units.data.find((entry) => entry.id === unitId) : undefined;
+    if (!unit) throw new ActionError(PART_GONE);
+    const [profile, { strict }] = await Promise.all([loadProfile(), loadSettings()]);
+    if (strict && !confirmed && marksIn(value, unit.unverified).length > 0) {
+      throw new ActionError("Check the marked words first: your profile doesn't have them, and the AI wrote them on this resume.");
+    }
+    const field = TEXT_UNITS[unitId];
+    if (profile.basics[field].trim() === value) throw new ActionError(`Your profile has this ${field} already.`);
+    const checked = checkProfileChanges(profile, [{ kind: "setBasics", basics: { [field]: value } }]);
+    if (checked.changes.length === 0) throw new ActionError(checked.refused[0]?.reason ?? `Your profile has this ${field} already.`);
+    const { undo } = await applyProfileChanges(prisma, checked.changes, null);
+    revalidatePath("/", "layout");
+    return { undo, message: `Saved the ${field} to your profile.` };
+  },
+);
+
 // ─── Versions (E8-10, APP-13) ────────────────────────────────────────────────
 
 const VERSION_GONE = "That version no longer exists. Open the history again to see what's there.";

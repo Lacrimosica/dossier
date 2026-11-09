@@ -18,6 +18,7 @@ import {
   restoreUnit,
   restoreVersion,
   saveBulletsToProfile,
+  saveTextToProfile,
   saveUnit,
   sendMessage,
   setApplicationTheme,
@@ -825,6 +826,38 @@ describe("saving a role's points to the profile (.scratch/profile-backprop)", ()
     expect(await pointsForProfile({ id: "app-1", unitId: "summary" })).toMatchObject({ ok: false });
     await prisma().experience.delete({ where: { id: "e1" } });
     expect(await pointsForProfile({ id: "app-1", unitId: "experience:e1" })).toEqual({ ok: false, error: "That role isn't in your profile any more." });
+  });
+});
+
+describe("saving the summary or headline to the profile (.scratch/profile-backprop)", () => {
+  const summary = async () => (await prisma().profileField.findUnique({ where: { key: "summary" } }))?.value ?? "";
+
+  beforeEach(async () => {
+    await prisma().profileField.create({ data: { key: "summary", value: "Designer of health software." } });
+    await prisma().setting.create({ data: { key: "strict", value: "false" } });
+  });
+
+  it("replaces the profile's summary with the text as edited, and puts the old one back on undo", async () => {
+    const saved = await saveTextToProfile({ id: "app-1", unitId: "summary", text: "  Product designer for clinics. " });
+    expect(saved).toMatchObject({ ok: true, data: { message: "Saved the summary to your profile." } });
+    expect(await summary()).toBe("Product designer for clinics.");
+    if (!saved.ok) throw new Error(saved.error);
+    await undoAddToProfile({ undo: saved.data.undo });
+    expect(await summary()).toBe("Designer of health software.");
+  });
+
+  it("in strict mode, needs the person's say-so while a marked word is still in it", async () => {
+    await prisma().setting.update({ where: { key: "strict" }, data: { value: "true" } });
+    await prisma().document.updateMany({ where: { applicationId: "app-1", kind: "RESUME" }, data: { units: [{ ...resume[0], unverified: ["40 clinics"] }, resume[1]] } });
+    expect(await saveTextToProfile({ id: "app-1", unitId: "summary", text: "Designed for 40 clinics." })).toMatchObject({ ok: false, error: expect.stringMatching(/^Check the marked words/) });
+    expect(await saveTextToProfile({ id: "app-1", unitId: "summary", text: "Designed for 40 clinics.", confirmed: true })).toMatchObject({ ok: true });
+    expect(await saveTextToProfile({ id: "app-1", unitId: "summary", text: "Designed for clinics." })).toMatchObject({ ok: true });
+  });
+
+  it("says so for an empty text, one the profile has already, and a gone application", async () => {
+    expect(await saveTextToProfile({ id: "app-1", unitId: "summary", text: " " })).toEqual({ ok: false, error: "Write something to save first." });
+    expect(await saveTextToProfile({ id: "app-1", unitId: "summary", text: "Designer of health software." })).toEqual({ ok: false, error: "Your profile has this summary already." });
+    expect(await saveTextToProfile({ id: "gone", unitId: "summary", text: "Hi." })).toEqual({ ok: false, error: "That application no longer exists." });
   });
 });
 

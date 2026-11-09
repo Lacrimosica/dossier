@@ -36,7 +36,7 @@ export type UnitFrameProps = {
   onAskAi?: () => void;
   /** Takes it off a tailored resume (#217). */
   onLeaveOut?: () => void;
-  /** Saves a role's or project's points to its profile entry (.scratch/profile-backprop). */
+  /** Saves what the unit has to the profile: a role's points, new skills, the summary… (.scratch/profile-backprop). */
   onSaveToProfile?: () => void;
 };
 
@@ -46,8 +46,8 @@ const toolButton =
 /**
  * One unit of a tailored document in the preview (APP-5, APP-6). Hovering it
  * or giving it keyboard focus highlights it and shows its toolbar: Edit,
- * Regenerate, Ask AI and, on a resume, Leave out, and for a role or project
- * To profile. Edit swaps in a text box.
+ * Regenerate, Ask AI and, on a resume, Leave out, and To profile when the
+ * unit has something the profile doesn't. Edit swaps in a text box.
  */
 export function UnitFrame({
   id,
@@ -129,7 +129,7 @@ export function UnitFrame({
               </button>
             )}
             {onSaveToProfile && (
-              <button type="button" className={toolButton} aria-label={`Save points from the ${unit.label} to your profile`} onClick={onSaveToProfile}>
+              <button type="button" className={toolButton} aria-label={isBulletUnit(unit.id) ? `Save points from the ${unit.label} to your profile` : `Save the ${unit.label} to your profile`} onClick={onSaveToProfile}>
                 To profile
               </button>
             )}

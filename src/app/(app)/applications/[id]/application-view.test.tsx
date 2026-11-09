@@ -379,7 +379,7 @@ describe("editing a unit (E8-3)", () => {
     const user = userEvent.setup();
     render(<ApplicationView {...props} />);
     const frame = screen.getByRole("group", { name: "Summary" });
-    expect(within(frame).getAllByRole("button").map((button) => button.textContent)).toEqual(["Edit", "Regenerate", "Ask AI", "Leave out"]);
+    expect(within(frame).getAllByRole("button").map((button) => button.textContent)).toEqual(["Edit", "Regenerate", "Ask AI", "Leave out", "To profile"]);
     await user.click(within(frame).getByRole("button", { name: "Leave out" }));
     expect(leaveOutUnit).toHaveBeenCalledWith({ id: "app-1", unitId: "summary" });
     expect(toast).toHaveBeenLastCalledWith("Left out: Summary.", { action: expect.objectContaining({ label: "Undo" }) });
@@ -1401,6 +1401,48 @@ describe("To profile on a role (.scratch/profile-backprop)", () => {
     await user.click(screen.getByRole("button", { name: `Save points from the ${role.company} role to your profile` }));
     expect(await screen.findByRole("dialog", { name: "Save points to your profile" })).toBeInTheDocument();
     expect(await screen.findByRole("textbox", { name: "Point 1" })).toHaveValue("Led the portal");
+  });
+});
+
+describe("To profile on the other parts of a resume (.scratch/profile-backprop)", () => {
+  const withText = (id: string, text: string) => {
+    const units = demoResumeUnits();
+    units.find((unit) => unit.id === id)!.text = text;
+    return { units, theme: theme("editorial"), trimmed: [] };
+  };
+
+  it("shows on a line only while it has something the profile doesn't", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<ApplicationView {...props} />);
+    expect(screen.queryByRole("button", { name: "Save the Skills to your profile" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save the Interests to your profile" })).not.toBeInTheDocument();
+    unmount();
+
+    const interests = demoResumeUnits().find((unit) => unit.id === "interests")!.text;
+    render(<ApplicationView {...props} resume={withText("interests", `${interests} · Bouldering`)} />);
+    await user.click(screen.getByRole("button", { name: "Save the Interests to your profile" }));
+    const dialog = await screen.findByRole("dialog", { name: "Save interests to your profile" });
+    expect(within(dialog).getByRole("checkbox", { name: "Bouldering" })).toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Save to profile" }));
+    expect(addToProfile).toHaveBeenCalledWith({ id: "app-1", keys: ["interest:bouldering"], confirmed: [], levels: {} });
+  });
+
+  it("offers interests in another language to the profile chat", async () => {
+    const user = userEvent.setup();
+    render(<ApplicationView {...props} application={{ ...props.application, language: "Italian" }} resume={withText("interests", "Escursionismo")} />);
+    await user.click(screen.getByRole("button", { name: "Save the Interests to your profile" }));
+    expect(await screen.findByRole("link", { name: "Add with the profile chat" })).toHaveAttribute("href", "/profile?chat=app-1&from=interests");
+  });
+
+  it("shows on the summary only when it differs from the profile's", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<ApplicationView {...props} resume={withText("summary", props.profile.basics.summary)} />);
+    expect(screen.queryByRole("button", { name: "Save the Summary to your profile" })).not.toBeInTheDocument();
+    unmount();
+
+    render(<ApplicationView {...props} resume={withText("summary", "Designer for clinics.")} />);
+    await user.click(screen.getByRole("button", { name: "Save the Summary to your profile" }));
+    expect(await screen.findByRole("textbox", { name: "The summary to save" })).toHaveValue("Designer for clinics.");
   });
 });
 
