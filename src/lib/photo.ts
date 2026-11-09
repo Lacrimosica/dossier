@@ -7,9 +7,14 @@
 export const PHOTO_WIDTH = 480;
 export const PHOTO_HEIGHT = 640;
 
-/** The ProfileField keys: the photo, and "false" while it's kept off resumes. */
+/**
+ * The ProfileField keys: the photo, "false" while it's kept off resumes, and
+ * the photo with its background removed (photo-background spec), which
+ * themes draw on white or a tint of their accent.
+ */
 export const PHOTO_KEY = "photo";
 export const PHOTO_ON_RESUMES_KEY = "photoOnResumes";
+export const PHOTO_CUTOUT_KEY = "photoCutout";
 
 /** The longest data URL accepted, well under a Server Action's 1 MB. */
 export const PHOTO_MAX_LENGTH = 700_000;
@@ -19,6 +24,8 @@ export type ProfilePhoto = {
   src: string;
   /** "Show on resumes": on unless turned off. */
   onResumes: boolean;
+  /** The same photo without its background, transparent around the person ("data:image/webp;base64,…"), or null. */
+  cutout: string | null;
 };
 
 const DATA_URL = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
@@ -50,12 +57,13 @@ export function isPhotoDataUrl(value: string): boolean {
   }
 }
 
-/** The photo from ProfileField rows, or null without a usable one. */
+/** The photo from ProfileField rows, or null without a usable one. A cutout only counts beside a photo. */
 export function photoFromFields(rows: readonly { key: string; value: string }[]): ProfilePhoto | null {
   const values = new Map(rows.map((row) => [row.key, row.value]));
   const src = values.get(PHOTO_KEY);
   if (!src || !isPhotoDataUrl(src)) return null;
-  return { src, onResumes: values.get(PHOTO_ON_RESUMES_KEY) !== "false" };
+  const cutout = values.get(PHOTO_CUTOUT_KEY);
+  return { src, onResumes: values.get(PHOTO_ON_RESUMES_KEY) !== "false", cutout: cutout && isPhotoDataUrl(cutout) ? cutout : null };
 }
 
 // ─── Cropping ────────────────────────────────────────────────────────────────

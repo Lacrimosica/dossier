@@ -2,12 +2,13 @@
 
 import { UserRound } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 
 import { useTrackSave } from "@/components/save-tracker";
 import { toast } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
+import { cn } from "@/lib/cn";
 import {
   centredCrop,
   clampCrop,
@@ -21,22 +22,29 @@ import {
   type ProfilePhoto,
   type Size,
 } from "@/lib/photo";
+import { CutoutError, removeBackground, type CutoutProgress } from "@/lib/photo-cutout";
 
-import { removePhoto, savePhoto, setPhotoOnResumes } from "./actions";
+import { removePhoto, saveCutout, savePhoto, setPhotoOnResumes } from "./actions";
 
 /** The crop frame on screen, 3:4 like the stored photo. */
 const FRAME: Size = { width: 240, height: 320 };
 /** How far an arrow key moves the photo, in screen pixels (with Shift, four times as far). */
 const STEP = 8;
 
+/** A checkerboard behind a cutout, so its transparent parts show as such. */
+const CHECKERBOARD = "bg-[conic-gradient(#e5e2dc_25%,#fff_0_50%,#e5e2dc_0_75%,#fff_0)] bg-size-[16px_16px]";
+
 /**
  * The profile photo (#224) in Basics: add one, crop it, change or remove it,
  * and whether resumes show it. Each theme draws it in its own shape and place.
+ * Its background can be removed, in the browser, for themes that put it on
+ * white or a tint (photo-background spec); the original stays.
  */
 export function PhotoField({ photo, onChange }: { photo: ProfilePhoto | null; onChange: (photo: ProfilePhoto | null) => void }) {
   const track = useTrackSave();
   const fileInput = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<HTMLImageElement | null>(null);
+  const [cutting, setCutting] = useState(false);
 
   async function pick(file: File) {
     const image = new Image();
@@ -56,7 +64,8 @@ export function PhotoField({ photo, onChange }: { photo: ProfilePhoto | null; on
   }
 
   async function use(src: string) {
-    const next = { src, onResumes: photo?.onResumes ?? true };
+    // A new crop drops the cutout, which was made from the old one.
+    const next = { src, onResumes: photo?.onResumes ?? true, cutout: null };
     const result = await track(savePhoto(next));
     if (!result.ok) return toast(result.error);
     onChange(next);
@@ -85,6 +94,35 @@ export function PhotoField({ photo, onChange }: { photo: ProfilePhoto | null; on
     });
   }
 
+  async function keepCutout(cutout: string) {
+    if (!photo) return;
+    const result = await track(saveCutout({ src: cutout }));
+    if (!result.ok) return toast(result.error);
+    onChange({ ...photo, cutout });
+    setCutting(false);
+  }
+
+  async function restoreOriginal() {
+    if (!photo?.cutout) return;
+    const before = photo;
+    onChange({ ...photo, cutout: null });
+    const result = await track(saveCutout({ src: null }));
+    if (!result.ok) {
+      onChange(before);
+      return toast(result.error);
+    }
+    toast("Resumes show your original photo again.", {
+      action: {
+        label: "Undo",
+        onClick: async () => {
+          const restored = await track(saveCutout({ src: before.cutout }));
+          if (!restored.ok) return toast(restored.error);
+          onChange(before);
+        },
+      },
+    });
+  }
+
   async function showOnResumes(onResumes: boolean) {
     if (!photo) return;
     onChange({ ...photo, onResumes });
@@ -97,10 +135,11 @@ export function PhotoField({ photo, onChange }: { photo: ProfilePhoto | null; on
 
   return (
     <div className="col-span-2 flex items-start gap-5">
-      <div className="flex h-24 w-[72px] flex-none items-center justify-center overflow-hidden rounded-control border border-line-field bg-paper text-faint">
+      {/* White behind a cutout, as resumes print it, in dark mode too. */}
+      <div className={cn("flex h-24 w-[72px] flex-none items-center justify-center overflow-hidden rounded-control border border-line-field text-faint", photo?.cutout ? "bg-white" : "bg-paper")}>
         {photo ? (
           // eslint-disable-next-line @next/next/no-img-element -- a data URL: there's nothing for next/image to optimise.
-          <img src={photo.src} alt="Your photo" data-private="solid" className="size-full object-cover" />
+          <img src={photo.cutout ?? photo.src} alt={photo.cutout ? "Your photo, without its background" : "Your photo"} data-private="solid" className="size-full object-cover" />
         ) : (
           <UserRound aria-hidden size={32} strokeWidth={1.5} />
         )}
@@ -116,6 +155,16 @@ export function PhotoField({ photo, onChange }: { photo: ProfilePhoto | null; on
           <Button variant="secondary" size="sm" onClick={() => fileInput.current?.click()}>
             {photo ? "Change photo" : "Add a photo"}
           </Button>
+          {photo &&
+            (photo.cutout ? (
+              <Button variant="secondary" size="sm" onClick={() => void restoreOriginal()}>
+                Use original
+              </Button>
+            ) : (
+              <Button variant="secondary" size="sm" onClick={() => setCutting(true)}>
+                Remove background
+              </Button>
+            ))}
           {photo && (
             <Button variant="danger-text" size="sm" onClick={() => void remove()}>
               Remove
@@ -146,7 +195,83 @@ export function PhotoField({ photo, onChange }: { photo: ProfilePhoto | null; on
         )}
       </div>
       {picked && <CropDialog image={picked} onCancel={closeCrop} onUse={use} />}
+      {cutting && photo && <CutoutDialog src={photo.src} onCancel={() => setCutting(false)} onKeep={keepCutout} />}
     </div>
+  );
+}
+
+const CUTOUT_ERRORS: Record<CutoutError["reason"], string> = {
+  failed: "The background remover couldn't run in this browser. Try again, or in another browser.",
+  "too-big": "The cutout came out too big to keep. Try a crop with less around you.",
+};
+
+/**
+ * Removes the photo's background on this device and shows it beside the
+ * original, so a bad cut (lost hair, a missing shoulder) never reaches a
+ * resume unseen. The first time, the remover's model downloads from this
+ * server, which takes a moment.
+ */
+function CutoutDialog({ src, onCancel, onKeep }: { src: string; onCancel: () => void; onKeep: (cutout: string) => Promise<void> }) {
+  const [progress, setProgress] = useState<CutoutProgress>({ stage: "download", done: 0 });
+  const [cutout, setCutout] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    // Closing the dialog stops the remover, and ignores anything it was about to give.
+    const closed = new AbortController();
+    removeBackground(src, (next) => !closed.signal.aborted && setProgress(next), closed.signal)
+      .then((url) => !closed.signal.aborted && setCutout(url))
+      .catch((caught: unknown) => !closed.signal.aborted && setError(CUTOUT_ERRORS[caught instanceof CutoutError ? caught.reason : "failed"]));
+    return () => closed.abort();
+  }, [src]);
+
+  async function keep() {
+    if (!cutout) return;
+    setSaving(true);
+    await onKeep(cutout);
+    setSaving(false);
+  }
+
+  const status = error ?? (cutout ? "Here's your photo without its background." : progress.stage === "download" ? `Getting the background remover ready… ${Math.round(progress.done * 100)}%` : "Removing the background…");
+
+  return (
+    <Dialog.Root open onOpenChange={(open) => !open && onCancel()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/40" />
+        <Dialog.Content className="fixed top-1/2 left-1/2 z-50 flex max-h-[calc(100vh-32px)] w-[min(440px,calc(100vw-32px))] -translate-x-1/2 -translate-y-1/2 flex-col gap-4 overflow-y-auto rounded-dialog border border-line-popover bg-card p-6 shadow-menu">
+          <Dialog.Title className="font-serif text-[22px] leading-tight">Remove the background</Dialog.Title>
+          <Dialog.Description className="text-sm text-muted">
+            It&apos;s done on this device: your photo isn&apos;t sent anywhere. Themes can then show it on white or a tint of their colour.
+          </Dialog.Description>
+          <div className="grid grid-cols-2 gap-3" data-private="solid">
+            <figure className="flex flex-col gap-1.5">
+              {/* eslint-disable-next-line @next/next/no-img-element -- a data URL: there's nothing for next/image to optimise. */}
+              <img src={src} alt="Your photo as it is" className="aspect-3/4 w-full rounded-control object-cover" />
+              <figcaption className="text-label text-muted">Original</figcaption>
+            </figure>
+            <figure className="flex flex-col gap-1.5">
+              <div className={cn("aspect-3/4 w-full overflow-hidden rounded-control", CHECKERBOARD, !cutout && !error && "motion-safe:animate-pulse")}>
+                {cutout && (
+                  // eslint-disable-next-line @next/next/no-img-element -- a data URL made on this page.
+                  <img src={cutout} alt="Your photo without its background" className="size-full object-cover" />
+                )}
+              </div>
+              <figcaption className="text-label text-muted">Without background</figcaption>
+            </figure>
+          </div>
+          <p role="status" className={cn("text-sm", error ? "text-error" : "text-muted")}>
+            {status}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Dialog.Close className={buttonClassName("secondary", "sm")}>Cancel</Dialog.Close>
+            <Button size="sm" disabled={!cutout || saving} onClick={() => void keep()}>
+              {saving ? "Saving…" : "Keep cutout"}
+            </Button>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }
 

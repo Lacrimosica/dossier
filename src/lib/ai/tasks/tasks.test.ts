@@ -868,7 +868,7 @@ describe("the fact guard in the writing tasks (E6-6)", () => {
 describe("the profile photo (#224)", () => {
   const withPhoto = {
     ...profile,
-    photo: { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", onResumes: true },
+    photo: { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", onResumes: true, cutout: null },
   };
 
   it("is never in a prompt", async () => {

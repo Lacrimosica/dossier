@@ -56,3 +56,6 @@ next-env.d.ts
 /e2e/.auth/
 /playwright-report/
 /test-results/
+
+# The background remover's model, fetched by scripts/fetch-photo-model.mjs
+/public/photo-model/

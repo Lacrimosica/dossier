@@ -146,6 +146,21 @@ describe("ThemeBuilder", () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ markerStyle: "LINE" }));
   });
 
+  it("puts the photo on white or a tint, and says when that needs a cutout first (photo-background spec)", async () => {
+    const { onChange } = renderBuilder();
+    expect(within(group("Photo background")).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["As taken", "White", "Accent tint"]);
+    expect(within(group("Photo background")).getByRole("radio", { name: "As taken" })).toBeChecked();
+    expect(screen.getByText(/Profile → Basics → Remove background/)).toBeInTheDocument();
+    await userEvent.click(within(group("Photo background")).getByRole("radio", { name: "White" }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ photoBackground: "WHITE" }));
+  });
+
+  it("doesn't ask for a cutout the profile already has", () => {
+    render(<ThemeBuilder draft={draftFrom(editorial)} onChange={vi.fn()} onSave={vi.fn()} onCancel={vi.fn()} saving={false} hasCutout />);
+    expect(screen.queryByText(/Remove background/)).not.toBeInTheDocument();
+    expect(screen.getByText(/without its background/)).toBeInTheDocument();
+  });
+
   it("only asks what to mark once there's a marker", () => {
     const { rerender } = render(<ThemeBuilder draft={{ ...draftFrom(BUILT_IN_THEMES[0]) }} onChange={vi.fn()} onSave={vi.fn()} onCancel={vi.fn()} saving={false} />);
     expect(screen.queryByRole("radiogroup", { name: "Mark" })).not.toBeInTheDocument();

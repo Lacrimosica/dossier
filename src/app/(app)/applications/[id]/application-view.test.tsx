@@ -227,7 +227,7 @@ describe("the document tabs (E8-2)", () => {
   it("has a Photo switch while the profile has a photo, starting from its Show on resumes (#224)", async () => {
     const user = userEvent.setup();
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-    const profile = { ...props.profile, photo: { src: png, onResumes: true } };
+    const profile = { ...props.profile, photo: { src: png, onResumes: true, cutout: null } };
     render(<ApplicationView {...props} profile={profile} />);
     const resume = screen.getByRole("article", { name: "Resume" });
     expect(within(resume).getByRole("img", { name: profile.basics.name })).toBeInTheDocument();
@@ -240,7 +240,7 @@ describe("the document tabs (E8-2)", () => {
 
   it("shows the photo as the application says, and has no Photo switch without one (#224)", () => {
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-    const profile = { ...props.profile, photo: { src: png, onResumes: false } };
+    const profile = { ...props.profile, photo: { src: png, onResumes: false, cutout: null } };
     const { unmount } = render(<ApplicationView {...props} profile={profile} application={{ ...props.application, showPhoto: true }} />);
     expect(screen.getByRole("switch", { name: "Photo" })).toHaveAttribute("aria-checked", "true");
     expect(within(screen.getByRole("article", { name: "Resume" })).getByRole("img")).toBeInTheDocument();

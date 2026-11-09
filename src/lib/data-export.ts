@@ -20,6 +20,7 @@ import {
   LanguageLevel,
   MarkerScope,
   MarkerStyle,
+  PhotoBackground,
   PhotoPosition,
   PhotoShape,
   PostingSource,
@@ -196,6 +197,8 @@ const theme = z.object({
   /** Absent before 1.9.0 (#224). */
   photoShape: z.enum(PhotoShape).optional(),
   photoPosition: z.enum(PhotoPosition).optional(),
+  /** Absent in files before the photo's background (photo-background spec). */
+  photoBackground: z.enum(PhotoBackground).optional(),
   /** Absent in files before courses could go in two columns. */
   courseColumns: z.enum(CourseColumns).optional(),
   /** Absent in files before degrees could go in two columns. */

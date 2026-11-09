@@ -37,12 +37,19 @@ describe("isPhotoDataUrl (#224)", () => {
 describe("photoFromFields (#224)", () => {
   it("reads the photo, shown on resumes unless turned off", () => {
     expect(photoFromFields([{ key: "name", value: "Jane" }])).toBeNull();
-    expect(photoFromFields([{ key: "photo", value: PNG }])).toEqual({ src: PNG, onResumes: true });
-    expect(photoFromFields([{ key: "photo", value: PNG }, { key: "photoOnResumes", value: "false" }])).toEqual({ src: PNG, onResumes: false });
+    expect(photoFromFields([{ key: "photo", value: PNG }])).toEqual({ src: PNG, onResumes: true, cutout: null });
+    expect(photoFromFields([{ key: "photo", value: PNG }, { key: "photoOnResumes", value: "false" }])).toEqual({ src: PNG, onResumes: false, cutout: null });
   });
 
   it("ignores a photo it wouldn't draw, e.g. from a damaged import", () => {
     expect(photoFromFields([{ key: "photo", value: "javascript:alert(1)" }])).toBeNull();
+  });
+
+  it("reads the cutout beside the photo, never without one (photo-background spec)", () => {
+    const webp = "data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==";
+    expect(photoFromFields([{ key: "photo", value: PNG }, { key: "photoCutout", value: webp }])).toEqual({ src: PNG, onResumes: true, cutout: webp });
+    expect(photoFromFields([{ key: "photoCutout", value: webp }])).toBeNull();
+    expect(photoFromFields([{ key: "photo", value: PNG }, { key: "photoCutout", value: "https://example.com/me.png" }])?.cutout).toBeNull();
   });
 });
 

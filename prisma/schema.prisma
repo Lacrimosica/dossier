@@ -383,6 +383,15 @@ enum PhotoShape {
   PORTRAIT
 }
 
+/// What a resume shows behind the profile photo (photo-background spec): the
+/// photo as taken, or its cutout on white or a pale tint of the accent. Without
+/// a cutout, the photo is shown as taken whatever the theme says.
+enum PhotoBackground {
+  ORIGINAL
+  WHITE
+  TINT
+}
+
 /// Where a resume shows the profile photo (#224). SIDEBAR needs a sidebar
 /// layout; other layouts put it at the end of the header.
 enum PhotoPosition {
@@ -418,6 +427,7 @@ model Theme {
   dateStyle        DateStyle        @default(INLINE)
   photoShape       PhotoShape       @default(CIRCLE)
   photoPosition    PhotoPosition    @default(HEADER_END)
+  photoBackground  PhotoBackground  @default(ORIGINAL)
   courseColumns    CourseColumns    @default(ONE)
   educationColumns EducationColumns @default(ONE)
   markerStyle      MarkerStyle      @default(NONE)

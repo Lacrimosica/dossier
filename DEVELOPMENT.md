@@ -21,7 +21,7 @@ Server code reads configuration from the validated `env` object instead of `proc
 import { env } from "@/lib/env";
 ```
 
-On every start the `app` container runs `prisma generate`, `prisma migrate deploy`, then `next dev`.
+On every start the `app` container runs `prisma generate`, `prisma migrate deploy`, the seed, `scripts/fetch-photo-model.mjs` (see [Photo background](#photo-background)), then `next dev`.
 Postgres is also exposed on `localhost:5432` for host tools, using `DATABASE_URL` from `.env`.
 
 ## Yarn
@@ -237,6 +237,14 @@ docker compose exec -e JOBS_LIVE=jsearch -e JSEARCH_TEST_KEY=… app yarn vitest
 docker compose exec -e JOBS_LIVE=arbeitsagentur app yarn vitest run src/lib/job-search/sources.live.test.ts
 docker compose exec -e JOBS_LIVE=adzuna -e ADZUNA_TEST_APP_ID=… -e ADZUNA_TEST_KEY=… app yarn vitest run src/lib/job-search/sources.live.test.ts
 ```
+
+## Photo background
+
+Profile → Basics → **Remove background** cuts the person out of the profile photo, in the browser (`.scratch/photo-background/spec.md`). The cutout is a second `ProfileField` (`photoCutout`, a WebP with transparency) beside the original, so **Use original** can go back. A new photo or crop drops it, and Undo after removing the photo puts it back. A theme's **Photo background** (`Theme.photoBackground`: as taken, white, or a tint of the accent) decides what goes behind it on resumes. Without a cutout, the photo shows as taken whatever the theme says.
+
+- **The model** is `@imgly/background-removal` (AGPL-3.0) with its small `isnet_quint8` model on the CPU, about 54 MB with the WebAssembly runtime. Its files aren't on npm: `scripts/fetch-photo-model.mjs` fetches only those into `public/photo-model/` (gitignored), checks each chunk against the sha256 it's named after, and skips what's already there. It runs in the image's build stage and when the dev container starts. Offline, the app still starts, and the dialog says the remover couldn't run. `--check` exits 1 when files are missing. The data version always follows the installed library's.
+- **The worker.** `src/lib/photo-cutout.ts` runs the library in `photo-cutout.worker.ts`. Its `ndarray` dependency builds functions from strings, which the pages' CSP forbids. A worker loaded from `/_next/static/` takes its policy from its own response, and the proxy leaves static files alone, so the pages only add `worker-src 'self'`. The dev server allows eval and would hide a regression here: only `e2e/photo.spec.ts`, against a production build, runs the real model. The worker also keeps the page responsive, and closing the dialog terminates it.
+- **No threads.** Dossier doesn't send COEP, so there's no `SharedArrayBuffer` and the model runs single-threaded: a few seconds per photo in a browser, and about 20 s in the emulated amd64 container.
 
 ## Privacy mode
 

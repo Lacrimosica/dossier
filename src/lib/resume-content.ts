@@ -12,6 +12,8 @@ export type ResumeContent = {
   headline: string;
   /** The profile photo's data URL, or null when the resume has none (#224). */
   photo: string | null;
+  /** The photo without its background, for themes that put it on white or a tint; null without one (photo-background spec). */
+  photoCutout: string | null;
   /** Email, phone, "City, Country", website, LinkedIn and "Age N" or "Born …", whichever are filled in. */
   contacts: string[];
   summary: string;
@@ -238,6 +240,7 @@ export function resumeContent(
     name: basics.name.trim() || "Your name",
     headline: basics.headline.trim(),
     photo: profile.photo && (showPhoto ?? profile.photo.onResumes) ? profile.photo.src : null,
+    photoCutout: profile.photo && (showPhoto ?? profile.photo.onResumes) ? profile.photo.cutout : null,
     contacts: contactItems(basics, today, labels),
     summary: basics.summary.trim(),
     // The groups in the profile's order, then the roles without one.

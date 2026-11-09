@@ -241,6 +241,7 @@ export function ResumeWorkspace({ profile, themes: initialThemes, usage, baseThe
                   onSave={saveDraft}
                   onCancel={() => openPanel("themes", true)}
                   saving={saving}
+                  hasCutout={!!profile.photo?.cutout}
                 />
               )}
             </TabsContent>

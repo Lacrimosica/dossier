@@ -8,6 +8,7 @@ import {
   MarkerScope,
   MarkerStyle,
   PaperSize,
+  PhotoBackground,
   PhotoPosition,
   PhotoShape,
   SidebarStyle,
@@ -41,6 +42,8 @@ export type ThemeData = {
   /** The profile photo's shape and place (#224). */
   photoShape: PhotoShape;
   photoPosition: PhotoPosition;
+  /** What's behind the photo: as taken, or its cutout on white or a tint (photo-background spec). */
+  photoBackground: PhotoBackground;
   /** Courses & certificates in one column, or two side by side. */
   courseColumns: CourseColumns;
   /** Degrees in one column, or two side by side. */
@@ -57,6 +60,7 @@ export const THEME_STYLE_DEFAULTS = {
   dateStyle: DateStyle.INLINE,
   photoShape: PhotoShape.CIRCLE,
   photoPosition: PhotoPosition.HEADER_END,
+  photoBackground: PhotoBackground.ORIGINAL,
   courseColumns: CourseColumns.ONE,
   educationColumns: EducationColumns.ONE,
   markerStyle: MarkerStyle.NONE,
@@ -272,6 +276,12 @@ export const PHOTO_SHAPES: Record<PhotoShape, { label: string; header: { width: 
   [PhotoShape.PORTRAIT]: { label: "Portrait", header: { width: 72, height: 96 }, sidebar: { width: 96, height: 128 } },
 };
 
+export const PHOTO_BACKGROUNDS: Record<PhotoBackground, { label: string }> = {
+  [PhotoBackground.ORIGINAL]: { label: "As taken" },
+  [PhotoBackground.WHITE]: { label: "White" },
+  [PhotoBackground.TINT]: { label: "Accent tint" },
+};
+
 export const PHOTO_POSITIONS: Record<PhotoPosition, { label: string }> = {
   [PhotoPosition.HEADER_END]: { label: "End of the header" },
   [PhotoPosition.HEADER_START]: { label: "Start of the header" },
@@ -326,6 +336,8 @@ export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layou
       shape: theme.photoShape,
       // Only a sidebar layout has a sidebar to put it in.
       position: !split && theme.photoPosition === PhotoPosition.SIDEBAR ? PhotoPosition.HEADER_END : theme.photoPosition,
+      /** What goes behind the cutout; null shows the photo as taken. */
+      background: theme.photoBackground === PhotoBackground.ORIGINAL ? null : theme.photoBackground,
     },
     headFamily: documentFamily(theme.headFont),
     bodyFamily: documentFamily(theme.bodyFont),

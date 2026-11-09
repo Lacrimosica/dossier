@@ -20,6 +20,7 @@ export const THEME_FIELDS = {
   dateStyle: true,
   photoShape: true,
   photoPosition: true,
+  photoBackground: true,
   courseColumns: true,
   educationColumns: true,
   markerStyle: true,

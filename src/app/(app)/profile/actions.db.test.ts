@@ -63,6 +63,7 @@ import {
   saveEducation,
   removeSkill,
   removePhoto,
+  saveCutout,
   reorderEntries,
   saveBasics,
   savePhoto,
@@ -613,17 +614,17 @@ describe("the photo (#224)", () => {
 
   it("saves it, keeps it off resumes and on again, removes it and puts it back", async () => {
     expect(await savePhoto({ src: png, onResumes: true })).toEqual({ ok: true, data: null });
-    expect((await loadProfile()).photo).toEqual({ src: png, onResumes: true });
+    expect((await loadProfile()).photo).toEqual({ src: png, onResumes: true, cutout: null });
 
     await setPhotoOnResumes({ onResumes: false });
-    expect((await loadProfile()).photo).toEqual({ src: png, onResumes: false });
+    expect((await loadProfile()).photo).toEqual({ src: png, onResumes: false, cutout: null });
     await setPhotoOnResumes({ onResumes: true });
     expect(await prisma().profileField.findMany({ select: { key: true } })).toEqual([{ key: "photo" }]);
 
     await removePhoto({});
     expect((await loadProfile()).photo).toBeNull();
     await savePhoto({ src: png, onResumes: false });
-    expect((await loadProfile()).photo).toEqual({ src: png, onResumes: false });
+    expect((await loadProfile()).photo).toEqual({ src: png, onResumes: false, cutout: null });
   });
 
   it("refuses anything but a JPEG, PNG or WebP image", async () => {
@@ -637,7 +638,39 @@ describe("the photo (#224)", () => {
     await savePhoto({ src: png, onResumes: true });
     const basics = (await loadProfile()).basics;
     await saveBasics({ ...basics, name: "Jane Doe" });
-    expect((await loadProfile()).photo).toEqual({ src: png, onResumes: true });
+    expect((await loadProfile()).photo).toEqual({ src: png, onResumes: true, cutout: null });
+  });
+
+  describe("its cutout (photo-background spec)", () => {
+    const webp = "data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==";
+
+    it("keeps a cutout beside the photo, and drops it for the original", async () => {
+      await savePhoto({ src: png, onResumes: true });
+      expect(await saveCutout({ src: webp })).toEqual({ ok: true, data: null });
+      expect((await loadProfile()).photo).toEqual({ src: png, onResumes: true, cutout: webp });
+      await saveCutout({ src: null });
+      expect((await loadProfile()).photo).toEqual({ src: png, onResumes: true, cutout: null });
+    });
+
+    it("refuses a cutout without a photo, or one that isn't an image", async () => {
+      expect(await saveCutout({ src: webp })).toEqual({ ok: false, error: "Your photo was removed, so there's nothing to cut out. Add it again first." });
+      await savePhoto({ src: png, onResumes: true });
+      expect(await saveCutout({ src: "data:image/svg+xml;base64,PHN2Zy8+" })).toMatchObject({ ok: false });
+      expect(await prisma().profileField.count({ where: { key: "photoCutout" } })).toBe(0);
+    });
+
+    it("drops the cutout with a new crop, and with the photo; Undo puts both back", async () => {
+      await savePhoto({ src: png, onResumes: true });
+      await saveCutout({ src: webp });
+      await savePhoto({ src: png, onResumes: true });
+      expect((await loadProfile()).photo?.cutout).toBeNull();
+
+      await saveCutout({ src: webp });
+      await removePhoto({});
+      expect(await prisma().profileField.count()).toBe(0);
+      await savePhoto({ src: png, onResumes: false, cutout: webp });
+      expect((await loadProfile()).photo).toEqual({ src: png, onResumes: false, cutout: webp });
+    });
   });
 });
 

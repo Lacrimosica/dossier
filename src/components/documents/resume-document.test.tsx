@@ -444,7 +444,7 @@ describe("ResumeDocument", () => {
 
   describe("the photo (#224)", () => {
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-    const withPhoto = { ...profile, photo: { src: png, onResumes: true } };
+    const withPhoto = { ...profile, photo: { src: png, onResumes: true, cutout: null } };
     const photo = () => screen.queryByRole("img", { name: profile.basics.name });
 
     it("sits at the end of the header, beside the name, headline and contacts", () => {
@@ -493,8 +493,41 @@ describe("ResumeDocument", () => {
       expect(photo()!.className).not.toMatch(/photoCircle|photoRounded/);
     });
 
+    describe("its background (photo-background spec)", () => {
+      const webp = "data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==";
+      const withCutout = { ...profile, photo: { src: png, onResumes: true, cutout: webp } };
+
+      it("draws the cutout on white or the accent's tint", () => {
+        const { unmount } = render(<ResumeDocument theme={{ ...theme("editorial"), photoBackground: "WHITE" }} profile={withCutout} paper="A4" today={today} />);
+        expect(photo()).toHaveAttribute("src", webp);
+        expect(photo()!.className).toMatch(/photoOnWhite/);
+        expect(photo()!.className).toMatch(/photoCircle/);
+        unmount();
+
+        render(<ResumeDocument theme={{ ...theme("editorial"), photoBackground: "TINT" }} profile={withCutout} paper="A4" today={today} />);
+        expect(photo()).toHaveAttribute("src", webp);
+        expect(photo()!.className).toMatch(/photoOnTint/);
+      });
+
+      it("draws the photo as taken for a theme that says so, or without a cutout", () => {
+        const { unmount } = render(<ResumeDocument theme={theme("editorial")} profile={withCutout} paper="A4" today={today} />);
+        expect(photo()).toHaveAttribute("src", png);
+        expect(photo()!.className).not.toMatch(/photoOn/);
+        unmount();
+
+        render(<ResumeDocument theme={{ ...theme("editorial"), photoBackground: "WHITE" }} profile={withPhoto} paper="A4" today={today} />);
+        expect(photo()).toHaveAttribute("src", png);
+        expect(photo()!.className).not.toMatch(/photoOn/);
+      });
+
+      it("keeps the cutout off with the photo", () => {
+        render(<ResumeDocument theme={{ ...theme("editorial"), photoBackground: "WHITE" }} profile={withCutout} paper="A4" showPhoto={false} today={today} />);
+        expect(photo()).toBeNull();
+      });
+    });
+
     it("follows Show on resumes, unless the application's switch says otherwise", () => {
-      const hidden = { ...profile, photo: { src: png, onResumes: false } };
+      const hidden = { ...profile, photo: { src: png, onResumes: false, cutout: null } };
       const cases = [
         { profile: withPhoto, showPhoto: undefined, shown: true },
         { profile: withPhoto, showPhoto: null, shown: true },

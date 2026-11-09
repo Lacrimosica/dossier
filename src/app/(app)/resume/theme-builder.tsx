@@ -19,6 +19,7 @@ import {
   LAYOUTS,
   MARKER_SCOPES,
   MARKER_STYLES,
+  PHOTO_BACKGROUNDS,
   PHOTO_POSITIONS,
   PHOTO_SHAPES,
   SIDEBAR_STYLES,
@@ -52,10 +53,12 @@ type ThemeBuilderProps = {
   onSave: () => void;
   onCancel: () => void;
   saving: boolean;
+  /** Whether the profile photo has its background removed, which every background but "As taken" needs. */
+  hasCutout?: boolean;
 };
 
 /** The Customize tab (RES-3): every change shows in the preview as you make it. */
-export function ThemeBuilder({ draft, onChange, onSave, onCancel, saving }: ThemeBuilderProps) {
+export function ThemeBuilder({ draft, onChange, onSave, onCancel, saving, hasCutout = false }: ThemeBuilderProps) {
   const set = <K extends keyof ThemeDraft>(key: K) => (value: ThemeDraft[K]) => onChange({ ...draft, [key]: value });
   // Minimal's grey and custom colours aren't swatches; keep them on offer while they're the draft's colour.
   const accents = ACCENTS.some((accent) => accent.value === draft.accent)
@@ -132,6 +135,17 @@ export function ThemeBuilder({ draft, onChange, onSave, onCancel, saving }: Them
         value={!split && draft.photoPosition === PhotoPosition.SIDEBAR ? PhotoPosition.HEADER_END : draft.photoPosition}
         options={options(PHOTO_POSITIONS).filter((option) => split || option.value !== PhotoPosition.SIDEBAR)}
         onChange={set("photoPosition")}
+      />
+      <Choices
+        label="Photo background"
+        value={draft.photoBackground}
+        options={options(PHOTO_BACKGROUNDS)}
+        onChange={set("photoBackground")}
+        hint={
+          hasCutout
+            ? "White or a tint go behind your photo without its background."
+            : "White and a tint need your photo without its background: Profile → Basics → Remove background. Until then, resumes show it as taken."
+        }
       />
       <Choices label="Section titles" value={draft.headingStyle} options={options(HEADING_STYLES)} onChange={set("headingStyle")} />
       <Choices label="Dates" value={draft.dateStyle} options={options(DATE_STYLES)} onChange={set("dateStyle")} />
