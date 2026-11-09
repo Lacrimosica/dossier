@@ -3,10 +3,11 @@ import { z } from "zod";
 import { DocumentKind, Tone } from "@/generated/prisma/enums";
 import { SIGN_OFF_UNIT, type Extracted, type Match, type Unit, type UnitEdit } from "@/lib/application-data";
 import { emailParts } from "@/lib/application-email";
+import { knownLanguage } from "@/lib/document-language";
 import { isFrameUnit } from "@/lib/letter-frame";
 import type { ProfileData } from "@/lib/profile";
 import { TONES } from "@/lib/tones";
-import { cleanSkills, isPublicationUnit, sameSkills, unitSkills, unitTitle } from "@/lib/unit-text";
+import { cleanSkills, isGroupUnit, isPublicationUnit, sameSkills, unitPlace, unitSkills, unitTitle } from "@/lib/unit-text";
 
 import { claimSources, guardSources, unverifiedFacts } from "../fact-guard";
 
@@ -27,7 +28,7 @@ import {
   type Task,
 } from "./prompt-parts";
 
-export const REFINE_CHAT_VERSION = "refine-chat@12";
+export const REFINE_CHAT_VERSION = "refine-chat@14";
 
 const answerSchema = z.object({
   reply: z.string(),
@@ -40,10 +41,14 @@ const answerSchema = z.object({
       skills: z.array(z.string()).nullable().default(null),
       /** A role's new title or a degree's new name on this resume; null leaves it. */
       title: z.string().nullable().default(null),
+      /** A new place on this resume (a role's or degree's, or the headline's "City, Country"); null leaves it. */
+      place: z.string().nullable().default(null),
     }),
   ),
   /** A different cover letter tone, only when asked for one. */
   tone: z.enum(Tone).nullable(),
+  /** The documents' new language, only when asked to write them in another one. */
+  language: z.string().nullable().default(null),
   declined: z.boolean(),
 });
 
@@ -53,6 +58,9 @@ const INSTRUCTIONS = `You help a candidate refine their tailored resume, cover l
 - A request can be about several units at once, such as all of an employer's roles: edit any of them it needs. A role can't be removed or merged into another here, and its employer and dates come from the profile. To condense an employer's roles, give each role only its own work, without repeating a bullet across roles, and say in reply that they can use "Leave out" on a role they don't need.
 - A role's or project's unit lists the skills shown under it ("skills"). To change them, give skills: the whole new list, in the order to show them; otherwise null. Use only skills from the candidate's profile or already in that list. To change only the skills, give the unit's text unchanged.
 - A role's unit shows its title on this resume ("title"), and a degree's unit (unitId starting with "education:") the degree's name. To change it, such as translating it into the resume's language or using the posting's wording for the same job, give title: the new title; otherwise null. Keep the same job and seniority, and the same degree and level: never make either sound more senior, higher or different from what the profile says. A degree's school and dates come from the profile. To change only the title, give the unit's text unchanged.
+- A role's and a degree's unit show their place ("place"), and the headline unit (unitId "headline") the place under the candidate's name, as "City, Country". To change one, such as translating a city or country into the resume's language ("Milan, Italy" is "Milano, Italia" in Italian), give place: the new place; otherwise null. Keep the same place: only its name changes. Changing the headline's place changes it in the cover letter's sender too. To change only the place, give the unit's text unchanged.
+- A unit whose unitId starts with "group:" is a heading over a group of roles on the resume; its text is the heading. Change it like any unit, such as translating it; keep its meaning.
+- language: when the request asks for the documents in another language ("translate my resume into Italian"), that language's English name ("Italian"), and translate every unit of the resume, the letter and the email into it, with each role's title and place, each degree's name and place, the headline's place and the headings; otherwise null. This overrides the language you were told to write in. The app then puts the dates, section headings and language levels in that language itself. Names of employers, schools, products and publications stay as they are.
 - Never edit a publication (a resume unit whose unitId starts with "publication:"): it's the candidate's citation, as they wrote it. If asked to, say they can edit it or leave it out themselves.
 - The email goes out with the resume and cover letter attached. Its "to" unit is the recipient ("Name <address>"), "subject" its subject line and "body" the whole message, from the greeting to the sign-off and the candidate's name.
 - tone: set it (WARM, DIRECT or FORMAL) only when the request asks for a different tone for the letter; otherwise null. When you change the tone, rewrite the letter's paragraphs to match. A different tone for the email is an edit to the email, not a new tone.
@@ -84,7 +92,7 @@ export type RefineInput = {
   posting: string;
 };
 
-export type Refinement = { reply: string; edits: UnitEdit[]; tone: Tone | null; declined: boolean };
+export type Refinement = { reply: string; edits: UnitEdit[]; tone: Tone | null; language: string | null; declined: boolean };
 
 /** How the request says which document is on screen. */
 const LOOKING_AT: Record<DocumentKind, string> = {
@@ -139,6 +147,9 @@ export const refineChat: Task<RefineInput, Refinement> = async (provider, input,
   });
 
   const newTone = answer.tone && answer.tone !== tone ? answer.tone : null;
+  // Only a language the app knows by name, spelled its way, and only a different one.
+  const asked = answer.declined ? undefined : knownLanguage(answer.language);
+  const newLanguage = asked && asked.name.toLowerCase() !== (options.language ?? "").trim().toLowerCase() ? asked.name : null;
   // The resume's claims are backed by the profile only. For the letter and email the posting counts, and
   // so does the email's recipient: its greeting names them, from the posting or typed in by the user.
   const sources = options.strict
@@ -172,9 +183,14 @@ export const refineChat: Task<RefineInput, Refinement> = async (provider, input,
       const titleBefore = edit.document === DocumentKind.RESUME ? unitTitle(unit, profile) : null;
       const title = edit.title?.trim() ?? "";
       const newTitle = titleBefore !== null && Boolean(title) && title !== titleBefore;
-      if (!newText && !newSkills && !newTitle) continue;
+      const placeBefore = edit.document === DocumentKind.RESUME ? unitPlace(unit, profile) : null;
+      const place = edit.place?.trim() ?? "";
+      const newPlace = placeBefore !== null && Boolean(place) && place !== placeBefore;
+      if (!newText && !newSkills && !newTitle && !newPlace) continue;
       // E6-6: in strict mode, note what the profile and posting don't back. Text kept as it was keeps its hints.
-      const checked = edit.document === DocumentKind.EMAIL ? unit.id !== "to" : unit.id !== SIGN_OFF_UNIT && !isFrameUnit(unit.id);
+      // A group's heading is a heading, not a claim, and a translated one never matches the profile.
+      const checked =
+        edit.document === DocumentKind.EMAIL ? unit.id !== "to" : unit.id !== SIGN_OFF_UNIT && !isFrameUnit(unit.id) && !isGroupUnit(unit.id);
       // A new title is checked with the role's text, so a translated title can't bring in a name or number.
       const unverified = !newText && !newTitle
         ? (unit.unverified ?? [])
@@ -193,6 +209,8 @@ export const refineChat: Task<RefineInput, Refinement> = async (provider, input,
         ...(unit.unverified?.length ? { previousUnverified: unit.unverified } : {}),
         ...(newSkills ? { skills, previousSkills: before } : {}),
         ...(newTitle ? { title, previousTitle: titleBefore } : {}),
+        // Not run past the fact guard: a translated place's name is never the profile's.
+        ...(newPlace ? { place, previousPlace: placeBefore } : {}),
       });
     }
     // A new tone brings its own sign-off in English letters (APP-10).
@@ -208,7 +226,7 @@ export const refineChat: Task<RefineInput, Refinement> = async (provider, input,
     }
   }
   return {
-    data: { reply: answer.reply.trim(), edits: [...edits.values()], tone: answer.declined ? null : newTone, declined: answer.declined },
+    data: { reply: answer.reply.trim(), edits: [...edits.values()], tone: answer.declined ? null : newTone, language: newLanguage, declined: answer.declined },
     promptVersion: REFINE_CHAT_VERSION,
   };
 };

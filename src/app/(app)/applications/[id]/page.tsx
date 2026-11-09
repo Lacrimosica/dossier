@@ -70,10 +70,11 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
       opening: index === 0 && message.role === "AI" && !message.writtenWith,
       canUndo: message.role === "AI" && (readJson(editsSchema, message.edits)?.length ?? 0) > 0,
       undone: message.undone,
+      declined: message.role === "AI" && message.declined,
     }))
     // Settings → "Show what changed" off hides the list of what was tailored (SET-5).
     .filter((message) => settings.showDiff || !message.opening);
-  const { title, company, location, status, tone, language, followThemeLayout, showPhoto, profileGroupOrder, nextInterviewAt } = application;
+  const { title, company, location, status, tone, language, followThemeLayout, showPhoto, profileGroupOrder, companySkills, nextInterviewAt } = application;
   // Units still being rewritten, so a reload keeps showing it.
   const rewriting = unitJobs.flatMap((job) => {
     const input = regenerateUnitJob.input.safeParse(job.input);
@@ -97,6 +98,7 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
         showPhoto,
         showLocations,
         profileGroupOrder,
+        companySkills,
         archived: application.archivedAt !== null,
         awaitingReview: application.awaitingReview,
         nextInterviewAt,

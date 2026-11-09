@@ -106,6 +106,16 @@
   border-radius: calc(var(--u) * 12);
 }
 
+/* A cutout's background (photo-background spec): the transparent PNG/WebP
+   shows it through, in the preview and the PDF alike. */
+.photoOnWhite {
+  background: #fff;
+}
+
+.photoOnTint {
+  background: color-mix(in srgb, var(--accent) 12%, #fff);
+}
+
 .headerWithPhoto {
   flex-direction: row;
   align-items: center;

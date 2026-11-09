@@ -1,6 +1,6 @@
 // The text of a tailored document's unit, as saved.
 
-import type { Unit } from "./application-data";
+import { HEADLINE_UNIT, type Unit } from "./application-data";
 import type { ProfileData } from "./profile";
 
 /** Bullet characters a model may add even when asked not to, and people type out of habit. */
@@ -57,6 +57,27 @@ export function unitTitle(unit: Pick<Unit, "id" | "title">, profile: Pick<Profil
     : (profile.education.find((item) => `education:${item.id}` === unit.id)?.degree ?? "");
 }
 
+/** Where the candidate lives as the profile has it, as the resume's contact line shows it: "City, Country". */
+export const basedIn = (basics: { city: string; country: string }) =>
+  [basics.city, basics.country].map((part) => part.trim()).filter(Boolean).join(", ");
+
+/**
+ * A place on a tailored resume: a role's or degree's location, or on the
+ * headline unit the "City, Country" under the name. The unit's own, or the
+ * profile's while it has none. Null for any other unit.
+ */
+export function unitPlace(
+  unit: Pick<Unit, "id" | "place">,
+  profile: Pick<ProfileData, "experience" | "education"> & { basics: { city: string; country: string } },
+): string | null {
+  const entries = unit.id.startsWith("experience:") ? profile.experience : unit.id.startsWith("education:") ? profile.education : null;
+  if (!entries && unit.id !== HEADLINE_UNIT) return null;
+  if (unit.place !== undefined) return unit.place;
+  if (!entries) return basedIn(profile.basics);
+  const prefix = unit.id.slice(0, unit.id.indexOf(":") + 1);
+  return entries.find((item) => `${prefix}${item.id}` === unit.id)?.location ?? "";
+}
+
 /** Skill names as written: trimmed, without empty ones, each once whatever its case. */
 export function cleanSkills(names: readonly string[]): string[] {
   const seen = new Set<string>();
@@ -80,6 +101,16 @@ export function isPublicationUnit(unitId: string): boolean {
 export function isCourseUnit(unitId: string): boolean {
   return unitId.startsWith("course:");
 }
+
+/**
+ * A tailored resume's own heading for an experience group, e.g. translated
+ * into its language: a unit "group:<id>" whose text is the heading. Without
+ * one the resume shows the profile's name for the group. It isn't drawn as a
+ * part of its own: tailoring and the chat write it.
+ */
+export const GROUP_UNIT_PREFIX = "group:";
+export const isGroupUnit = (unitId: string) => unitId.startsWith(GROUP_UNIT_PREFIX);
+export const groupUnitLabel = (group: { name: string }) => `${group.name.trim() || "Experience"} heading`;
 
 /** What a tailored resume calls its parts for the entries that have them. */
 export const roleUnitLabel = (entry: { company: string; role: string }) => `${entry.company || entry.role} role`;

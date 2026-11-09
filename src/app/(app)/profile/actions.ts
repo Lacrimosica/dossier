@@ -17,7 +17,7 @@ import { discardProfileImports, importProfileJob } from "@/lib/jobs/import-profi
 import { discardProfileChats, PROFILE_CHAT_KEY, profileChatJob } from "@/lib/jobs/profile-chat";
 import { discardProfileReviews, reviewProfileJob, type ReviewProfileResult } from "@/lib/jobs/review-profile";
 import { startJob } from "@/lib/jobs/runner";
-import { isPhotoDataUrl, PHOTO_KEY, PHOTO_MAX_LENGTH, PHOTO_ON_RESUMES_KEY } from "@/lib/photo";
+import { isPhotoDataUrl, PHOTO_CUTOUT_KEY, PHOTO_KEY, PHOTO_MAX_LENGTH, PHOTO_ON_RESUMES_KEY } from "@/lib/photo";
 import { sourcesFor, unverifiedFacts } from "@/lib/ai/fact-guard";
 import { changeText, checkProfileChanges, MAX_CHANGES, profileChangeSchema, undoStepSchema } from "@/lib/profile-changes";
 import { applyProfileChanges, undoProfileChanges } from "@/lib/profile-changes-apply";
@@ -76,13 +76,26 @@ const photoOnResumesRow = (onResumes: boolean) =>
         update: { value: "false" },
       });
 
-/** Saves the cropped photo, or puts a removed one back as it was (Undo). */
+const photoSrc = z.string().max(PHOTO_MAX_LENGTH).refine(isPhotoDataUrl, "That isn't a photo Dossier can use.");
+
+/** The cutout's row: saved, or deleted for null. */
+const cutoutRow = (cutout: string | null) =>
+  cutout
+    ? prisma.profileField.upsert({ where: { key: PHOTO_CUTOUT_KEY }, create: { key: PHOTO_CUTOUT_KEY, value: cutout }, update: { value: cutout } })
+    : prisma.profileField.deleteMany({ where: { key: PHOTO_CUTOUT_KEY } });
+
+/**
+ * Saves the cropped photo, or puts a removed one back as it was (Undo, which
+ * passes its cutout too). A new photo or crop drops the old cutout, which
+ * would show a different crop on resumes (photo-background spec).
+ */
 export const savePhoto = action(
-  z.object({ src: z.string().max(PHOTO_MAX_LENGTH).refine(isPhotoDataUrl), onResumes: z.boolean() }),
-  async ({ src, onResumes }) => {
+  z.object({ src: photoSrc, onResumes: z.boolean(), cutout: photoSrc.nullish() }),
+  async ({ src, onResumes, cutout }) => {
     await prisma.$transaction([
       prisma.profileField.upsert({ where: { key: PHOTO_KEY }, create: { key: PHOTO_KEY, value: src }, update: { value: src } }),
       photoOnResumesRow(onResumes),
+      cutoutRow(cutout ?? null),
     ]);
     return null;
   },
@@ -95,7 +108,20 @@ export const setPhotoOnResumes = action(z.object({ onResumes: z.boolean() }), as
 });
 
 export const removePhoto = action(z.object({}), async () => {
-  await prisma.profileField.deleteMany({ where: { key: { in: [PHOTO_KEY, PHOTO_ON_RESUMES_KEY] } } });
+  await prisma.profileField.deleteMany({ where: { key: { in: [PHOTO_KEY, PHOTO_ON_RESUMES_KEY, PHOTO_CUTOUT_KEY] } } });
+  return null;
+});
+
+/**
+ * Keeps the photo with its background removed in the browser, or drops it
+ * (null: "Use original", or its Undo). Only beside a photo: a cutout of a
+ * photo removed in another tab would never show anyway.
+ */
+export const saveCutout = action(z.object({ src: photoSrc.nullable() }), async ({ src }) => {
+  if (src && !(await prisma.profileField.findUnique({ where: { key: PHOTO_KEY }, select: { key: true } }))) {
+    throw new ActionError("Your photo was removed, so there's nothing to cut out. Add it again first.");
+  }
+  await cutoutRow(src);
   return null;
 });
 

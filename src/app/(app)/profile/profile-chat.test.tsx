@@ -150,6 +150,19 @@ describe("ProfileChat (.scratch/profile-chat)", () => {
     expect(screen.queryByText("Here's your certificate.")).not.toBeInTheDocument();
   });
 
+  it("opens at once with a message from an application waiting in the box, not sent (.scratch/profile-backprop)", async () => {
+    render(<ProfileChat profile={profile} aiReady strict={false} onProfileChange={vi.fn()} draft={"Add these points to my Designer role at Northwind:\n- Ran interviews"} />);
+    const box = screen.getByRole("textbox", { name: "Tell me what to add" });
+    expect(box).toHaveValue("Add these points to my Designer role at Northwind:\n- Ran interviews");
+    expect(box).toHaveFocus();
+    expect(sendProfileChat).not.toHaveBeenCalled();
+  });
+
+  it("opens empty when the application's message couldn't be found", () => {
+    render(<ProfileChat profile={profile} aiReady strict={false} onProfileChange={vi.fn()} draft="" />);
+    expect(screen.getByRole("textbox", { name: "Tell me what to add" })).toHaveValue("");
+  });
+
   it("points to Settings without an AI provider", async () => {
     render(<ProfileChat profile={profile} aiReady={false} strict={false} onProfileChange={vi.fn()} />);
     await userEvent.click(screen.getByRole("button", { name: "Add with AI" }));

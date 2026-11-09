@@ -54,6 +54,16 @@ describe("ThemeBuilder", () => {
     expect(within(group("Spacing")).getByRole("radio", { name: "Regular" })).toBeChecked();
   });
 
+  it("draws what each layout choice does, named by its words alone", () => {
+    renderBuilder();
+    const singleColumn = within(group("Layout")).getByRole("radio", { name: "Single column" });
+    const drawing = singleColumn.querySelector("svg");
+    expect(drawing).toBeInTheDocument();
+    expect(drawing!.closest("[aria-hidden]")).not.toBeNull();
+    // The part a setting changes is drawn in the draft's accent.
+    expect(within(group("Section titles")).getByRole("radio", { name: "Accent bar" }).querySelector('[fill="#7a3b2e"]')).not.toBeNull();
+  });
+
   it("lists serifs, then sans, then mono", () => {
     renderBuilder();
     expect(within(group("Body font")).getAllByRole("radio").map((radio) => radio.textContent)).toEqual([
@@ -144,6 +154,32 @@ describe("ThemeBuilder", () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ courseColumns: "TWO" }));
     await userEvent.click(within(group("Block markers")).getByRole("radio", { name: "Line" }));
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ markerStyle: "LINE" }));
+  });
+
+  it("writes dates as months or years, and roles as their dates, length or both", async () => {
+    const { onChange } = renderBuilder();
+    expect(within(group("Date format")).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["Mar 2021", "03/2021", "2021"]);
+    expect(within(group("Date format")).getByRole("radio", { name: "Mar 2021" })).toBeChecked();
+    await userEvent.click(within(group("Date format")).getByRole("radio", { name: "2021" }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ dateFormat: "YEAR" }));
+    expect(within(group("Period")).getByRole("radio", { name: "Dates" })).toBeChecked();
+    await userEvent.click(within(group("Period")).getByRole("radio", { name: "Dates and length" }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ periodDisplay: "BOTH" }));
+  });
+
+  it("puts the photo on white or a tint, and says when that needs a cutout first (photo-background spec)", async () => {
+    const { onChange } = renderBuilder();
+    expect(within(group("Photo background")).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["As taken", "White", "Accent tint"]);
+    expect(within(group("Photo background")).getByRole("radio", { name: "As taken" })).toBeChecked();
+    expect(screen.getByText(/Profile → Basics → Remove background/)).toBeInTheDocument();
+    await userEvent.click(within(group("Photo background")).getByRole("radio", { name: "White" }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ photoBackground: "WHITE" }));
+  });
+
+  it("doesn't ask for a cutout the profile already has", () => {
+    render(<ThemeBuilder draft={draftFrom(editorial)} onChange={vi.fn()} onSave={vi.fn()} onCancel={vi.fn()} saving={false} hasCutout />);
+    expect(screen.queryByText(/Remove background/)).not.toBeInTheDocument();
+    expect(screen.getByText(/without its background/)).toBeInTheDocument();
   });
 
   it("only asks what to mark once there's a marker", () => {

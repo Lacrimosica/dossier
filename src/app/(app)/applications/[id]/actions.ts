@@ -30,7 +30,21 @@ import { loadProfile } from "@/lib/profile-data";
 import { findOrCreateSkill } from "@/lib/profile-entries";
 import { loadSettings } from "@/lib/settings-data";
 import { similarBullet } from "@/lib/similar-bullet";
-import { bulletLines, cleanSkills, cleanUnitText, isBulletUnit, isPublicationUnit, sameSkills, targetName, unitName, unitSkills, unitTitle } from "@/lib/unit-text";
+import {
+  bulletLines,
+  cleanSkills,
+  cleanUnitText,
+  GROUP_UNIT_PREFIX,
+  isBulletUnit,
+  isGroupUnit,
+  isPublicationUnit,
+  sameSkills,
+  targetName,
+  unitName,
+  unitPlace,
+  unitSkills,
+  unitTitle,
+} from "@/lib/unit-text";
 
 const GONE = "That application no longer exists.";
 const PART_GONE = "That part of the document no longer exists. Reload the page to see what's there now.";
@@ -70,6 +84,18 @@ export const setShowLocations = action(z.object({ id: z.string().min(1), show: z
  */
 export const setProfileGroupOrder = action(z.object({ id: z.string().min(1), follow: z.boolean() }), async ({ id, follow }) => {
   const { count } = await prisma.application.updateMany({ where: { id }, data: { profileGroupOrder: follow } });
+  if (count === 0) throw new ActionError(GONE);
+  refresh(id);
+  return null;
+});
+
+/**
+ * The Resume tab's Skills per company switch: a promotion's skills on one
+ * line after its last role, so they don't split the latest role's points
+ * from the earlier titles (.scratch/experience-groups).
+ */
+export const setCompanySkills = action(z.object({ id: z.string().min(1), gather: z.boolean() }), async ({ id, gather }) => {
+  const { count } = await prisma.application.updateMany({ where: { id }, data: { companySkills: gather } });
   if (count === 0) throw new ActionError(GONE);
   refresh(id);
   return null;
@@ -137,7 +163,10 @@ export const saveUnit = action(
   async ({ id, document, unitId, text, expected, skills }) => {
     const clean = cleanUnitText(unitId, text);
     // The email's recipient may be left empty, for the mail app to fill in.
-    if (!clean && !(document === DocumentKind.EMAIL && unitId === "to")) {
+    // A role may have no points: an earlier title after a promotion often
+    // shows only the progression, its dates and title (.scratch/experience-groups).
+    const mayBeEmpty = (document === DocumentKind.EMAIL && unitId === "to") || (document === DocumentKind.RESUME && unitId.startsWith("experience:"));
+    if (!clean && !mayBeEmpty) {
       throw new ActionError("Write something first, or cancel to keep it as it was.");
     }
 
@@ -304,7 +333,8 @@ export const undoMessage = action(z.object({ id: z.string().min(1), messageId: z
       const same =
         unit?.text === edit.text &&
         (!edit.skills || sameSkills(unitSkills(unit, profile) ?? [], edit.skills)) &&
-        (edit.title === undefined || unitTitle(unit, profile) === edit.title);
+        (edit.title === undefined || unitTitle(unit, profile) === edit.title) &&
+        (edit.place === undefined || unitPlace(unit, profile) === edit.place);
       return same ? [] : [`the ${unitName(unit ?? { id: edit.unitId, label: "" })}`];
     });
     if (changed.length > 0) {
@@ -323,8 +353,19 @@ export const undoMessage = action(z.object({ id: z.string().min(1), messageId: z
         delete unit.title;
         if (unitTitle(unit, profile) !== edit.previousTitle) unit.title = edit.previousTitle;
       }
+      if (edit.previousPlace !== undefined) {
+        delete unit.place;
+        if (unitPlace(unit, profile) !== edit.previousPlace) unit.place = edit.previousPlace;
+      }
+      // A group heading back to the profile's name is the profile's again, so a rename shows.
+      const group = isGroupUnit(unit.id) && profile.experienceGroups.find((entry) => `${GROUP_UNIT_PREFIX}${entry.id}` === unit.id);
+      if (group && unit.text === group.name.trim()) {
+        const units = documents[edit.document]!;
+        units.splice(units.indexOf(unit), 1);
+      }
     }
     if (message.previousTone) await tx.application.update({ where: { id }, data: { tone: message.previousTone } });
+    if (message.previousLanguage !== null) await tx.application.update({ where: { id }, data: { language: message.previousLanguage } });
     // Only once, even when two clicks race.
     const { count } = await tx.chatMessage.updateMany({ where: { id: messageId, undone: false }, data: { undone: true } });
     if (count === 0) throw new ActionError("That's already undone.");
@@ -634,6 +675,39 @@ export const saveBulletsToProfile = action(
     revalidatePath("/", "layout");
     const added = (checked.changes[0] as { bullets: string[] }).bullets.length;
     return { undo, message: plural(added, "Saved the point to your profile.", "Saved # points to your profile.") };
+  },
+);
+
+/** The resume's texts that stand for a basics field of the profile, by unit id. */
+const TEXT_UNITS = { headline: "headline", summary: "summary" } as const;
+
+/**
+ * "To profile" on a tailored resume's headline or summary: the text, as the
+ * person left it, replaces the profile's (setBasics). In strict mode a text
+ * that still has a word the fact guard marked needs `confirmed`. The old text
+ * comes back with the toast's Undo (undoAddToProfile).
+ */
+export const saveTextToProfile = action(
+  z.object({ id: z.string().min(1), unitId: z.enum(["headline", "summary"]), text: z.string().max(5000), confirmed: z.boolean().default(false) }),
+  async ({ id, unitId, text, confirmed }) => {
+    const value = text.trim();
+    if (!value) throw new ActionError("Write something to save first.");
+    const application = await prisma.application.findUnique({ where: { id }, select: { documents: { where: { kind: DocumentKind.RESUME }, select: { units: true } } } });
+    if (!application) throw new ActionError(GONE);
+    const units = unitsSchema.safeParse(application.documents[0]?.units);
+    const unit = units.success ? units.data.find((entry) => entry.id === unitId) : undefined;
+    if (!unit) throw new ActionError(PART_GONE);
+    const [profile, { strict }] = await Promise.all([loadProfile(), loadSettings()]);
+    if (strict && !confirmed && marksIn(value, unit.unverified).length > 0) {
+      throw new ActionError("Check the marked words first: your profile doesn't have them, and the AI wrote them on this resume.");
+    }
+    const field = TEXT_UNITS[unitId];
+    if (profile.basics[field].trim() === value) throw new ActionError(`Your profile has this ${field} already.`);
+    const checked = checkProfileChanges(profile, [{ kind: "setBasics", basics: { [field]: value } }]);
+    if (checked.changes.length === 0) throw new ActionError(checked.refused[0]?.reason ?? `Your profile has this ${field} already.`);
+    const { undo } = await applyProfileChanges(prisma, checked.changes, null);
+    revalidatePath("/", "layout");
+    return { undo, message: `Saved the ${field} to your profile.` };
   },
 );
 

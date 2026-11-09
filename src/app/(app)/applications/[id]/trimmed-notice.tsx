@@ -7,14 +7,30 @@ import type { Trimmed } from "@/lib/application-data";
 import { cn } from "@/lib/cn";
 import type { OffResumeItem } from "@/lib/off-resume";
 import type { OnResumeItem } from "@/lib/on-resume-only";
+import type { ProfileData } from "@/lib/profile";
+import { unitTitle } from "@/lib/unit-text";
 
 import { NotInProfile, type AddToProfileOptions } from "./not-in-profile";
 
-/** "Studio Brik role" or "1 bullet from the Fieldnote role" */
-function describe(item: Trimmed[number]): string {
-  if (item.kind === "unit") return item.unit.label;
+type Roles = Pick<ProfileData, "experience" | "education">;
+
+/**
+ * A role by its title as well as its employer, "Designer role at Studio Brik":
+ * a unit's label is only the employer, and several roles at one place read
+ * the same, so you couldn't tell which one you'd put back. The title is the
+ * tailored one when the resume had its own, else the profile's.
+ */
+function roleName(unitId: string, label: string, profile: Roles, title?: string): string {
+  const role = unitId.startsWith("experience:") ? profile.experience.find((entry) => `experience:${entry.id}` === unitId) : undefined;
+  const name = role ? (unitTitle({ id: unitId, title }, profile) ?? "").trim() : "";
+  return role && name && role.company.trim() ? `${name} role at ${role.company.trim()}` : label;
+}
+
+/** "Designer role at Studio Brik" or "1 bullet from the Writer role at Fieldnote" */
+function describe(item: Trimmed[number], profile: Roles): string {
+  if (item.kind === "unit") return roleName(item.unit.id, item.unit.label, profile, item.unit.title);
   const count = item.lines.length;
-  return `${count} ${count === 1 ? "bullet" : "bullets"} from the ${item.label}`;
+  return `${count} ${count === 1 ? "bullet" : "bullets"} from the ${roleName(item.unitId, item.label, profile)}`;
 }
 
 /** Whether the page limit left it out (E10-10), rather than "Leave out" (#217). */
@@ -41,6 +57,7 @@ export function TrimmedNotice({
   notInProfile = [],
   strict = true,
   onAddToProfile = () => {},
+  profile = { experience: [], education: [] },
 }: {
   items: Trimmed;
   onPutBack: (index: number) => void;
@@ -50,6 +67,8 @@ export function TrimmedNotice({
   /** "Never invent experience": what the fact guard marked asks before it goes in the profile. */
   strict?: boolean;
   onAddToProfile?: (items: OnResumeItem[], options?: AddToProfileOptions) => void;
+  /** To name a left-out role by its title, not only its employer. */
+  profile?: Roles;
 }) {
   const [skillsOpen, setSkillsOpen] = useState(false);
   const allByPageLimit = items.every(byPageLimit);
@@ -67,12 +86,12 @@ export function TrimmedNotice({
             {items.map((item, index) => (
               <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-4">
                 <span data-private className="text-ink">
-                  {describe(item)}
+                  {describe(item, profile)}
                   {!allByPageLimit && byPageLimit(item) && <span className="text-muted"> · to fit the page limit</span>}
                 </span>
                 <button
                   type="button"
-                  aria-label={`Put back the ${describe(item)}`.replace("the 1 bullet", "1 bullet")}
+                  aria-label={`Put back the ${describe(item, profile)}`.replace("the 1 bullet", "1 bullet")}
                   onClick={() => onPutBack(index)}
                   className={ACTION}
                 >

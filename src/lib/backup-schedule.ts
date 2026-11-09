@@ -3,7 +3,7 @@ import "server-only";
 import { stat, unlink } from "node:fs/promises";
 import path from "node:path";
 
-import { backupsDir, listBackups, writeBackup } from "@/lib/backups";
+import { backupsDir, listBackups, writeBackup, type BackupReason } from "@/lib/backups";
 import { env } from "@/lib/env";
 import { logServerError } from "@/lib/log";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
@@ -24,10 +24,14 @@ export function nextRun(now: Date): Date {
   return next;
 }
 
-/** Deletes backups older than the retention; returns how many went. */
+/**
+ * Deletes backups older than the retention; returns how many went. Ones
+ * made with Back up now stay: the user asked for that copy, so it's theirs
+ * to delete, not the schedule's.
+ */
 export async function pruneBackups(now: Date, days = env.DOSSIER_BACKUP_RETENTION_DAYS): Promise<number> {
   const cutoff = now.getTime() - days * DAY_MS;
-  const old = (await listBackups()).filter((backup) => backup.modified.getTime() < cutoff);
+  const old = (await listBackups()).filter((backup) => !backup.name.startsWith("dossier-backup-manual-") && backup.modified.getTime() < cutoff);
   await Promise.all(old.map((backup) => unlink(path.join(backupsDir(), backup.name)).catch(() => {})));
   return old.length;
 }
@@ -50,12 +54,18 @@ export async function runNightlyBackup(now = new Date()): Promise<"written" | "o
   }
 }
 
-/** When the newest nightly backup was written, if any. */
-export async function lastNightlyBackup(): Promise<Date | null> {
-  const [latest] = (await listBackups()).filter((backup) => backup.name.startsWith("dossier-backup-nightly-"));
+/** When the newest backup of this kind was written, if any. */
+async function lastBackup(reason: BackupReason): Promise<Date | null> {
+  const [latest] = (await listBackups()).filter((backup) => backup.name.startsWith(`dossier-backup-${reason}-`));
   if (!latest) return null;
   return (await stat(path.join(backupsDir(), latest.name)).catch(() => null))?.mtime ?? null;
 }
+
+/** When the newest nightly backup was written, if any. */
+export const lastNightlyBackup = () => lastBackup("nightly");
+
+/** When the newest Back up now backup was written, if any. */
+export const lastManualBackup = () => lastBackup("manual");
 
 const globalForSchedule = globalThis as unknown as { backupTimer?: ReturnType<typeof setTimeout> };
 

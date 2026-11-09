@@ -6,8 +6,8 @@ import { jobSearchView, loadJobSearchConfig } from "@/lib/job-search/config";
 import { COUNTRIES } from "@/lib/job-search/countries";
 import { loadSearch } from "@/lib/posting-searches";
 import { providerOption } from "@/lib/ai/provider-options";
-import { lastNightlyBackup } from "@/lib/backup-schedule";
-import { backupsDir } from "@/lib/backups";
+import { lastManualBackup, lastNightlyBackup } from "@/lib/backup-schedule";
+import { backupReason, backupsDir, listBackups } from "@/lib/backups";
 import { mcpUrl } from "@/lib/connector/oauth";
 import { exportFileName } from "@/lib/data-export";
 import { formatShortDate } from "@/lib/dates";
@@ -104,6 +104,13 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             retentionDays: env.DOSSIER_BACKUP_RETENTION_DAYS,
             dir: backupsDir(),
             lastRun: whenRan(await lastNightlyBackup()),
+            lastManual: whenRan(await lastManualBackup()),
+            files: (await listBackups()).map((file) => ({
+              name: file.name,
+              reason: backupReason(file.name),
+              when: whenRan(file.modified) ?? "",
+              size: formatBytes(file.size),
+            })),
             problem: settings.backupProblem,
           }}
           jobRetentionHours={settings.jobRetentionHours}

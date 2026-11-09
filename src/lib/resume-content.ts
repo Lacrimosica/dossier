@@ -1,8 +1,10 @@
+import type { PeriodDisplay, ResumeDateFormat } from "@/generated/prisma/enums";
 import { HEADLINE_UNIT, type Unit } from "@/lib/application-data";
 import { ageLabel, ENGLISH_LABELS, languagesLine, type DocumentLabels } from "@/lib/document-labels";
 import { publicationHref, publicationLink } from "@/lib/citation";
 import { companyGroups, companySpan } from "@/lib/companies";
-import { ageOn, formatBirthDate, formatDateRange, formatDuration, resumeCourses, resumePublications, type Basics, type ProfileData } from "@/lib/profile";
+import { ageOn, formatBirthDate, formatDateRange, formatDuration, formatPeriod, resumeCourses, resumePublications, type Basics, type ProfileData } from "@/lib/profile";
+import { cleanSkills, GROUP_UNIT_PREFIX } from "@/lib/unit-text";
 
 // What a resume shows, worked out from the profile (the base resume) or from
 // a tailored document's units, so the renderer only has to lay it out.
@@ -12,6 +14,8 @@ export type ResumeContent = {
   headline: string;
   /** The profile photo's data URL, or null when the resume has none (#224). */
   photo: string | null;
+  /** The photo without its background, for themes that put it on white or a tint; null without one (photo-background spec). */
+  photoCutout: string | null;
   /** Email, phone, "City, Country", website, LinkedIn and "Age N" or "Born …", whichever are filled in. */
   contacts: string[];
   summary: string;
@@ -80,6 +84,12 @@ export type ExperienceSection = {
     location: string;
     /** From the first role's start to the last one's end. */
     dates: string;
+    /**
+     * The skills of all its roles, once each, for a line after the last role
+     * when the Skills per company switch is on and it has several roles; the
+     * roles' own are then empty. Otherwise empty.
+     */
+    skills: string[];
     roles: {
       id: string;
       role: string;
@@ -104,7 +114,13 @@ export type ResumeOptions = {
   showLocations?: boolean;
   /** A tailored resume's groups in the profile's order, whatever the order of its units. */
   profileGroupOrder?: boolean;
-  /** For "Age N"; defaults to now. */
+  /** A promotion's skills on one line after its last role, rather than under each role. */
+  companySkills?: boolean;
+  /** A theme's Date format: "Mar 2021", "03/2021" or "2021". */
+  dateFormat?: ResumeDateFormat;
+  /** A theme's Period: a role's dates, its length, or both. */
+  periodDisplay?: PeriodDisplay;
+  /** For "Age N" and an ongoing role's length; defaults to now. */
   today?: Date;
 };
 
@@ -145,25 +161,28 @@ const lines = (text: string) =>
 /** What the resume shows, with its dates and levels in the words of `labels`. */
 export function resumeContent(
   profile: ProfileData,
-  { units, includeReferences = false, showPhoto, showLocations = false, profileGroupOrder = false, today = new Date() }: ResumeOptions = {},
+  { units, includeReferences = false, showPhoto, showLocations = false, profileGroupOrder = false, companySkills = false, dateFormat, periodDisplay, today = new Date() }: ResumeOptions = {},
   labels: DocumentLabels = ENGLISH_LABELS,
 ): ResumeContent {
   const { basics } = profile;
   const skillNames = new Map(profile.skills.map((skill) => [skill.id, skill.name]));
-  const dates = { locale: labels.locale, present: labels.present };
+  const dates = { locale: labels.locale, present: labels.present, format: dateFormat };
+  // Only roles show how long they lasted; a degree's or project's length says little.
+  const period = { ...dates, display: periodDisplay, today };
 
   type Role = ProfileData["experience"][number];
   const namesOf = (skillIds: string[]) => skillIds.flatMap((id) => skillNames.get(id) ?? []);
   /** A role and what the resume says about it: its bullets, and its skills and title when a tailored resume has its own. */
-  type RoleText = { entry: Role; text: string; skills?: string[]; title?: string };
+  type RoleText = { entry: Role; text: string; skills?: string[]; title?: string; place?: string };
   const companies = (roles: RoleText[]): ExperienceSection["companies"] =>
     // A career break has no company or place, whatever was typed before it was marked one.
     companyGroups(
-      roles.map(({ entry, text, skills, title }) => ({
+      roles.map(({ entry, text, skills, title, place }) => ({
         ...entry,
-        ...(entry.careerBreak ? { company: "", location: "" } : {}),
-        // A title written for this resume, such as one translated from the chat.
+        // A title and place written for this resume, such as ones translated from the chat.
         ...(title?.trim() ? { role: title } : {}),
+        ...(place?.trim() ? { location: place } : {}),
+        ...(entry.careerBreak ? { company: "", location: "" } : {}),
         text,
         skills: skills ?? namesOf(entry.skillIds),
       })),
@@ -171,17 +190,21 @@ export function resumeContent(
       // One place for the whole company goes on its line; a move between offices shows on each role.
       const places = [...new Set(group.map((entry) => entry.location.trim()).filter(Boolean))];
       const onePlace = !showLocations ? "" : places.length === 1 ? places[0] : "";
+      // Often only the latest role lists skills; under it, they'd split its
+      // points from the earlier titles, so the switch gathers them at the end.
+      const gathered = companySkills && group.length > 1;
       return {
         company: group[0].company.trim(),
         location: onePlace,
-        dates: formatDateRange(companySpan(group), dates),
+        dates: formatPeriod(companySpan(group), period),
+        skills: gathered ? cleanSkills(group.flatMap((entry) => entry.skills)) : [],
         roles: group.map((entry) => ({
           id: entry.id,
           role: entry.role.trim() || (entry.careerBreak ? labels.careerBreak : ""),
           location: showLocations && places.length > 1 ? entry.location.trim() : "",
-          dates: formatDateRange(entry, dates),
+          dates: formatPeriod(entry, period),
           bullets: lines(entry.text),
-          skills: entry.skills,
+          skills: gathered ? [] : entry.skills,
         })),
       };
     });
@@ -197,8 +220,10 @@ export function resumeContent(
       // An unnamed group gets the section's heading. Roles left out of the
       // groups aren't more of the same, so they're "Other experience", not
       // "Experience" next to a group of the user's called much the same.
+      // A tailored resume may have its own heading for a group, such as one translated into its language.
+      const own = groupId !== null ? units?.find((unit) => unit.id === `${GROUP_UNIT_PREFIX}${groupId}`)?.text.trim() : "";
       const title =
-        groupId !== null ? groups.get(groupId)!.name.trim() || labels.experience : groups.size > 0 ? labels.otherExperience : labels.experience;
+        groupId !== null ? own || groups.get(groupId)!.name.trim() || labels.experience : groups.size > 0 ? labels.otherExperience : labels.experience;
       return [{ groupId, title, companies: companies(under) }];
     });
   const project = (entry: ProfileData["projects"][number], bullets: string, skills = namesOf(entry.skillIds)) => ({
@@ -216,11 +241,11 @@ export function resumeContent(
     href: publicationHref(entry.link),
   });
   // A degree's name written for this resume, such as one translated from the chat, else the profile's.
-  const education = (entry: ProfileData["education"][number], notes: string, title?: string) => ({
+  const education = (entry: ProfileData["education"][number], notes: string, title?: string, place?: string) => ({
     id: entry.id,
     degree: (title?.trim() || entry.degree).trim(),
     school: entry.school.trim(),
-    location: showLocations ? entry.location.trim() : "",
+    location: showLocations ? (place?.trim() || entry.location).trim() : "",
     dates: formatDateRange(entry, dates),
     notes: notes.trim(),
   });
@@ -238,6 +263,7 @@ export function resumeContent(
     name: basics.name.trim() || "Your name",
     headline: basics.headline.trim(),
     photo: profile.photo && (showPhoto ?? profile.photo.onResumes) ? profile.photo.src : null,
+    photoCutout: profile.photo && (showPhoto ?? profile.photo.onResumes) ? profile.photo.cutout : null,
     contacts: contactItems(basics, today, labels),
     summary: basics.summary.trim(),
     // The groups in the profile's order, then the roles without one.
@@ -270,12 +296,14 @@ export function resumeContent(
       units.flatMap((unit) => {
         if (!unit.id.startsWith(prefix)) return [];
         const entry = entries.find(({ id }) => `${prefix}${id}` === unit.id);
-        return entry ? [{ entry, text: unit.text, skills: unit.skills, title: unit.title }] : [];
+        return entry ? [{ entry, text: unit.text, skills: unit.skills, title: unit.title, place: unit.place }] : [];
       });
 
     // A version saved before resumes had their own headline shows the profile's.
     const headline = units.find((unit) => unit.id === HEADLINE_UNIT);
     if (headline) content.headline = headline.text.trim();
+    // The headline unit also holds the resume's own "City, Country", such as one translated from the chat.
+    if (headline?.place?.trim()) content.contacts = contactItems({ ...basics, city: headline.place, country: "" }, today, labels);
     content.summary = text("summary").trim();
     content.skills = text("skills").trim();
     content.languages = text("languages").trim();
@@ -285,7 +313,7 @@ export function resumeContent(
     const roles = withUnit("experience:", profile.experience);
     content.experience = experience(roles, profileGroupOrder ? profileOrder : [...new Set(roles.map(({ entry }) => groupOf(entry)))]);
     content.projects = withUnit("project:", profile.projects).map(({ entry, text, skills }) => project(entry, text, skills));
-    content.education = withUnit("education:", profile.education).map(({ entry, text, title }) => education(entry, text, title));
+    content.education = withUnit("education:", profile.education).map(({ entry, text, title, place }) => education(entry, text, title, place));
     // Tailoring decides which courses stay and, for page-limit.ts to trim the
     // least relevant first, keeps their units by relevance. The resume itself
     // lists them in the profile's order, so they don't read out of date order.

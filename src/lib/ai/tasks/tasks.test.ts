@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Extracted, Match } from "@/lib/application-data";
 import { demoLetterUnits, demoProfile, demoResumeUnits } from "@/lib/demo-profile";
 import { experienceMonths } from "@/lib/profile";
-import { unitSkills, unitTitle } from "@/lib/unit-text";
+import { unitPlace, unitSkills, unitTitle } from "@/lib/unit-text";
 
 import sample from "../../../../prisma/seed/prototype-sample.json";
 import type { ChatCall } from "../provider";
@@ -252,8 +252,11 @@ describe("tailorResume", () => {
   });
 
   it("returns units, keeping only real roles and the profile's own skills (APP-4)", async () => {
-    const { data, promptVersion } = await tailorResume(model(answer), { profile, extracted, match: null, facts: [], posting }, options);
-    expect(promptVersion).toBe("tailor-resume@13");
+    const provider = model(answer);
+    const { data, promptVersion } = await tailorResume(provider, { profile, extracted, match: null, facts: [], posting }, options);
+    expect(promptVersion).toBe("tailor-resume@15");
+    // A promotion's earlier titles may show only the progression (.scratch/experience-groups).
+    expect(prompt(provider)).toMatch(/an earlier role there may get one bullet or none/);
     expect(data.map((unit) => unit.id)).toEqual([
       "headline",
       "summary",
@@ -331,6 +334,20 @@ describe("tailorResume", () => {
     it("puts the roles group by group in the model's order, each group in the profile's order", async () => {
       const { data } = await tailorResume(model({ ...answer, groupOrder: ["nonprofit", "tech"] }), { profile: grouped, extracted, match: null, facts: [], posting }, options);
       expect(roleIds(data)).toEqual(["experience:e2", "experience:e1", "experience:e3"]);
+    });
+
+    it("keeps a group's heading in the resume's language only when it differs from the profile's", async () => {
+      const groupNames = [
+        { id: "tech", name: "Professional experience" },
+        { id: "nonprofit", name: "Esperienze nel terzo settore" },
+        { id: "made-up", name: "Invented" },
+      ];
+      const provider = model({ ...answer, groupNames });
+      const { data } = await tailorResume(provider, { profile: grouped, extracted, match: null, facts: [], posting }, options);
+      expect(data.filter((unit) => unit.id.startsWith("group:"))).toEqual([{ id: "group:tech", label: "Esperienze professionali heading", text: "Professional experience" }]);
+      expect(prompt(provider)).toMatch(/groupNames: every experience group by id with its heading/);
+      // Without names, the profile's headings.
+      expect(resumeUnits(grouped, answer).some((unit) => unit.id.startsWith("group:"))).toBe(false);
     });
 
     it("ignores unknown groups, adds those the model left out in the profile's order, and puts roles without a group last", () => {
@@ -640,10 +657,11 @@ describe("refineChat", () => {
       declined: false,
     };
     const { data, promptVersion } = await refineChat(model(answer), input, options);
-    expect(promptVersion).toBe("refine-chat@12");
+    expect(promptVersion).toBe("refine-chat@14");
     expect(data).toEqual({
       reply: "I made the letter more formal.",
       tone: "FORMAL",
+      language: null,
       declined: false,
       edits: [
         { document: "COVER_LETTER", unitId: "paragraph:1", text: "Please accept my application.", previousText: letter[0].text },
@@ -753,6 +771,49 @@ describe("refineChat", () => {
     // A title is the resume's only for roles and degrees.
     const other = { reply: "Done.", edits: [{ document: "RESUME", unitId: "summary", text: summary.text, title: "Boss" }], tone: null, declined: false };
     expect((await refineChat(model(other), input, options)).data.edits).toEqual([]);
+  });
+
+  it("changes a place on this resume, such as translating it, without the fact guard", async () => {
+    const answer = (unitId: string, place: string | null) => ({
+      reply: "Translated.",
+      edits: [{ document: "RESUME", unitId, text: resume.find((unit) => unit.id === unitId)!.text, place }],
+      tone: null,
+      declined: false,
+    });
+    const headline = resume.find((unit) => unit.id === "headline")!;
+    const { data } = await refineChat(model(answer("headline", "Rotterdam, Paesi Bassi")), input, options);
+    expect(data.edits).toEqual([expect.objectContaining({ unitId: "headline", place: "Rotterdam, Paesi Bassi", previousPlace: "Rotterdam, Netherlands" })]);
+    expect(data.edits[0].unverified).toBeUndefined();
+    // A role's and a degree's too, but not just any part's.
+    for (const prefix of ["experience:", "education:"]) {
+      const unit = resume.find(({ id }) => id.startsWith(prefix))!;
+      const { data: moved } = await refineChat(model(answer(unit.id, "Altrove")), input, options);
+      expect(moved.edits).toEqual([expect.objectContaining({ unitId: unit.id, place: "Altrove", previousPlace: unitPlace(unit, profile) })]);
+    }
+    expect((await refineChat(model(answer("summary", "Altrove")), input, options)).data.edits).toEqual([]);
+    // The same place, or none, is no edit.
+    expect((await refineChat(model(answer("headline", unitPlace(headline, profile))), input, options)).data.edits).toEqual([]);
+    const provider = model(answer("headline", null));
+    expect((await refineChat(provider, input, options)).data.edits).toEqual([]);
+    expect(sent(provider).system).toMatch(/To change only the place, give the unit's text unchanged/);
+  });
+
+  it("switches the documents' language only to a different one it knows, by its name", async () => {
+    const answer = (language: string | null, declined = false) => ({ reply: "Tradotto.", edits: [], tone: null, language, declined });
+    expect((await refineChat(model(answer("italian")), input, { ...options, language: "English" })).data.language).toBe("Italian");
+    expect((await refineChat(model(answer("Italian")), input, { ...options, language: "Italian" })).data.language).toBeNull();
+    expect((await refineChat(model(answer("Klingon")), input, { ...options, language: "English" })).data.language).toBeNull();
+    expect((await refineChat(model(answer("Italian", true)), input, { ...options, language: "English" })).data.language).toBeNull();
+    const provider = model(answer(null));
+    expect((await refineChat(provider, input, options)).data.language).toBeNull();
+    expect(sent(provider).system).toMatch(/The app then puts the dates, section headings and language levels in that language itself/);
+  });
+
+  it("changes a group's heading without the fact guard", async () => {
+    const heading = { id: "group:tech", label: "Tech heading", text: "Tech" };
+    const answer = { reply: "Done.", edits: [{ document: "RESUME", unitId: heading.id, text: "Esperienze in Globex" }], tone: null, declined: false };
+    const { data } = await refineChat(model(answer), { ...input, resume: [...resume, heading] }, options);
+    expect(data.edits).toEqual([{ document: "RESUME", unitId: heading.id, text: "Esperienze in Globex", previousText: "Tech" }]);
   });
 
   it("checks a new title with the fact guard", async () => {
@@ -868,7 +929,7 @@ describe("the fact guard in the writing tasks (E6-6)", () => {
 describe("the profile photo (#224)", () => {
   const withPhoto = {
     ...profile,
-    photo: { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", onResumes: true },
+    photo: { src: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=", onResumes: true, cutout: null },
   };
 
   it("is never in a prompt", async () => {

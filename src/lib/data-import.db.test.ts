@@ -62,6 +62,20 @@ describe("importExport (E10-6)", () => {
     expect(await prisma().fact.count()).toBe(3);
   });
 
+  it("keeps which Refine replies were declined, and reads older files without it (.scratch/profile-backprop)", async () => {
+    const message = await prisma().chatMessage.findFirstOrThrow({ where: { role: "AI" } });
+    await prisma().chatMessage.update({ where: { id: message.id }, data: { declined: true } });
+    const file = await asFile();
+    await importExport(prisma(), file);
+    expect(await prisma().chatMessage.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({ declined: true });
+
+    const older = { ...file, applications: file.applications.map((application) => ({ ...application, messages: application.messages.map((entry) => ({ ...entry, declined: undefined })) })) };
+    const parsed = parseExport(JSON.stringify(older));
+    if (!parsed.ok) throw new Error(parsed.error);
+    await importExport(prisma(), parsed.data);
+    expect(await prisma().chatMessage.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({ declined: false });
+  });
+
   it("keeps the next interview's date, and reads older files without it (E9-9)", async () => {
     const file = await asFile();
     const at = file.applications.find((application) => application.company === "Northstar Health")!.nextInterviewAt;
@@ -324,28 +338,29 @@ describe("importExport (E10-6)", () => {
     expect(await prisma().experience.count({ where: { careerBreak: true } })).toBe(0);
   });
 
-  it("restores the photo, the themes' photo options and each application's Photo and Locations switches, and reads older files with the defaults (#224)", async () => {
+  it("restores the photo and its cutout, the themes' photo options and each application's Photo, Locations and Skills per company switches, and reads older files with the defaults (#224)", async () => {
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-    await prisma().profileField.createMany({ data: [{ key: "photo", value: png }, { key: "photoOnResumes", value: "false" }] });
-    await prisma().theme.update({ where: { id: "mine" }, data: { photoShape: "PORTRAIT", photoPosition: "SIDEBAR" } });
-    await prisma().application.updateMany({ where: { company: "Ledgerly" }, data: { showPhoto: true, showLocations: true } });
+    const webp = "data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==";
+    await prisma().profileField.createMany({ data: [{ key: "photo", value: png }, { key: "photoOnResumes", value: "false" }, { key: "photoCutout", value: webp }] });
+    await prisma().theme.update({ where: { id: "mine" }, data: { photoShape: "PORTRAIT", photoPosition: "SIDEBAR", photoBackground: "WHITE" } });
+    await prisma().application.updateMany({ where: { company: "Ledgerly" }, data: { showPhoto: true, showLocations: true, companySkills: true } });
     const file = JSON.parse(JSON.stringify(await buildExport(prisma(), { now })));
 
     await prisma().profileField.deleteMany({ where: { key: { startsWith: "photo" } } });
     await importExport(prisma(), exportSchema.parse(file));
     const fields = await prisma().profileField.findMany({ where: { key: { startsWith: "photo" } }, orderBy: { key: "asc" } });
-    expect(fields.map(({ key, value }) => [key, value])).toEqual([["photo", png], ["photoOnResumes", "false"]]);
-    expect(await prisma().theme.findUniqueOrThrow({ where: { id: "mine" } })).toMatchObject({ photoShape: "PORTRAIT", photoPosition: "SIDEBAR" });
-    expect(await prisma().application.findFirstOrThrow({ where: { company: "Ledgerly" } })).toMatchObject({ showPhoto: true, showLocations: true });
+    expect(fields.map(({ key, value }) => [key, value])).toEqual([["photo", png], ["photoCutout", webp], ["photoOnResumes", "false"]]);
+    expect(await prisma().theme.findUniqueOrThrow({ where: { id: "mine" } })).toMatchObject({ photoShape: "PORTRAIT", photoPosition: "SIDEBAR", photoBackground: "WHITE" });
+    expect(await prisma().application.findFirstOrThrow({ where: { company: "Ledgerly" } })).toMatchObject({ showPhoto: true, showLocations: true, companySkills: true });
 
     const older = {
       ...file,
-      themes: file.themes.map((theme: object) => ({ ...theme, photoShape: undefined, photoPosition: undefined })),
-      applications: file.applications.map((application: object) => ({ ...application, showPhoto: undefined, showLocations: undefined })),
+      themes: file.themes.map((theme: object) => ({ ...theme, photoShape: undefined, photoPosition: undefined, photoBackground: undefined })),
+      applications: file.applications.map((application: object) => ({ ...application, showPhoto: undefined, showLocations: undefined, companySkills: undefined })),
     };
     await importExport(prisma(), exportSchema.parse(older));
-    expect(await prisma().theme.findUniqueOrThrow({ where: { id: "mine" } })).toMatchObject({ photoShape: "CIRCLE", photoPosition: "HEADER_END" });
-    expect(await prisma().application.findFirstOrThrow({ where: { company: "Ledgerly" } })).toMatchObject({ showPhoto: null, showLocations: null });
+    expect(await prisma().theme.findUniqueOrThrow({ where: { id: "mine" } })).toMatchObject({ photoShape: "CIRCLE", photoPosition: "HEADER_END", photoBackground: "ORIGINAL" });
+    expect(await prisma().application.findFirstOrThrow({ where: { company: "Ledgerly" } })).toMatchObject({ showPhoto: null, showLocations: null, companySkills: false });
   });
 
   it("restores each degree's location, and reads older files without one (.scratch/education-locations)", async () => {

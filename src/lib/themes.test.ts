@@ -26,6 +26,12 @@ describe("resolveTheme", () => {
     expect(resolveTheme({ ...classic, layout: "SPLIT" })).toMatchObject({ split: true, centered: false });
   });
 
+  it("puts nothing behind the photo as taken, and white or a tint behind its cutout (photo-background spec)", () => {
+    expect(BUILT_IN_THEMES.every((entry) => resolveTheme(entry).photo.background === null)).toBe(true);
+    expect(resolveTheme({ ...theme("editorial"), photoBackground: "WHITE" }).photo.background).toBe("WHITE");
+    expect(resolveTheme({ ...theme("editorial"), photoBackground: "TINT" }).photo.background).toBe("TINT");
+  });
+
   it("lets a layout override the theme's", () => {
     expect(resolveTheme(theme("modern"), "SINGLE").split).toBe(false);
     expect(resolveTheme(theme("editorial"), "SPLIT").split).toBe(true);

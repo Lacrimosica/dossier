@@ -16,9 +16,10 @@ vi.mock("@/lib/prisma", async () => {
 const provider = vi.hoisted(() => ({ current: undefined as unknown }));
 vi.mock("@/lib/ai", () => ({ getAiProvider: async () => provider.current }));
 vi.mock("@/lib/ai/task-options", () => ({ loadTaskOptions: async () => ({ creativity: "BALANCED", strict: true, language: null }) }));
+const profileOf = vi.hoisted(() => ({ change: (profile: ReturnType<typeof import("@/lib/demo-profile").demoProfile>) => profile }));
 vi.mock("@/lib/profile-data", async () => {
   const { demoProfile } = await import("@/lib/demo-profile");
-  return { loadProfile: async () => demoProfile(), loadFactTexts: async () => [] };
+  return { loadProfile: async () => profileOf.change(demoProfile()), loadFactTexts: async () => [] };
 });
 vi.mock("./runner", () => ({ defineJob: <T,>(definition: T) => definition }));
 
@@ -38,6 +39,7 @@ const units = async (kind: "RESUME" | "COVER_LETTER") =>
 const lastMessage = () => prisma().chatMessage.findFirstOrThrow({ where: { applicationId: "app-1" }, orderBy: { createdAt: "desc" } });
 
 beforeEach(async () => {
+  profileOf.change = (profile) => profile;
   await resetDatabase(prisma());
   await prisma().application.create({
     data: {
@@ -65,7 +67,7 @@ describe("refineJob (E8-5)", () => {
     expect(saved).toMatchObject({
       role: "AI",
       text: "Trimmed your summary.",
-      writtenWith: "refine-chat@12",
+      writtenWith: "refine-chat@14",
       previousTone: null,
       edits: [{ document: "RESUME", unitId: "summary", text: "Designer of calm tools.", previousText: summary.text }],
     });
@@ -94,6 +96,61 @@ describe("refineJob (E8-5)", () => {
     expect(mock.calls[0].messages[0].content).toContain(`"title": ${JSON.stringify(before)}`);
     expect((await units("RESUME")).find((unit) => unit.id === role.id)).toMatchObject({ text: role.text, title: "Product designer senior" });
     expect((await lastMessage()).edits).toEqual([expect.objectContaining({ unitId: role.id, title: "Product designer senior", previousTitle: before })]);
+  });
+
+  it("changes the place under the name, which the model sees, and in the letter's sender too", async () => {
+    const sender = { id: "sender", label: "Sender", text: "Jane Doe\njane@example.com · Rotterdam, Netherlands" };
+    await prisma().document.update({ where: { applicationId_kind: { applicationId: "app-1", kind: "COVER_LETTER" } }, data: { units: [sender, ...letter] } });
+    const headline = resume.find((unit) => unit.id === "headline")!;
+    const mock = reply({ reply: "Translated it.", edits: [{ document: "RESUME", unitId: "headline", text: headline.text, place: "Rotterdam, Paesi Bassi" }] });
+    provider.current = mock;
+    expect(await ask("Translate my city and country into Italian")).toMatchObject({
+      edited: [{ document: "RESUME", unitId: "headline" }, { document: "COVER_LETTER", unitId: "sender" }],
+    });
+
+    expect(mock.calls[0].messages[0].content).toContain(`"place": "Rotterdam, Netherlands"`);
+    // The sender holds contact details: the model never sees it.
+    expect(JSON.stringify(mock.calls[0])).not.toContain("jane@example.com");
+    expect((await units("RESUME")).find((unit) => unit.id === "headline")).toMatchObject({ place: "Rotterdam, Paesi Bassi" });
+    expect((await units("COVER_LETTER"))[0].text).toBe("Jane Doe\njane@example.com · Rotterdam, Paesi Bassi");
+    expect((await lastMessage()).edits).toEqual([
+      expect.objectContaining({ unitId: "headline", place: "Rotterdam, Paesi Bassi", previousPlace: "Rotterdam, Netherlands" }),
+      { document: "COVER_LETTER", unitId: "sender", text: "Jane Doe\njane@example.com · Rotterdam, Paesi Bassi", previousText: sender.text },
+    ]);
+  });
+
+  it("translates a group heading the resume took from the profile into a part of its own", async () => {
+    const role = resume.find((unit) => unit.id.startsWith("experience:"))!;
+    profileOf.change = (profile) => ({
+      ...profile,
+      experienceGroups: [{ id: "tech", name: "Tech" }, { id: "unused", name: "Unused" }],
+      experience: profile.experience.map((entry) => (`experience:${entry.id}` === role.id ? { ...entry, groupId: "tech" } : entry)),
+    });
+    const mock = reply({ reply: "Tradotto.", edits: [{ document: "RESUME", unitId: "group:tech", text: "Tecnologia" }] });
+    provider.current = mock;
+    expect(await ask("Translate the headings into Italian")).toMatchObject({ edited: [{ document: "RESUME", unitId: "group:tech" }] });
+
+    // Only the headings the resume shows go to the model.
+    const sentText = mock.calls[0].messages[0].content;
+    expect(sentText).toContain(`"id": "group:tech"`);
+    expect(sentText).not.toContain(`"id": "group:unused"`);
+    expect((await units("RESUME")).at(-1)).toEqual({ id: "group:tech", label: "Tech heading", text: "Tecnologia" });
+  });
+
+  it("switches the documents' language, with the languages line, and keeps the old one for Undo", async () => {
+    const english = "Dutch: Native · English: Fluent (C2) · German: Intermediate (B1)";
+    const resumeUnits = resume.map((unit) => (unit.id === "languages" ? { ...unit, text: english } : unit));
+    await prisma().document.update({ where: { applicationId_kind: { applicationId: "app-1", kind: "RESUME" } }, data: { units: resumeUnits } });
+    provider.current = reply({ reply: "Tradotto.", language: "Italian", edits: [{ document: "RESUME", unitId: "summary", text: "Designer di strumenti calmi." }] });
+    expect(await ask("Translate everything into Italian")).toMatchObject({
+      edited: [{ document: "RESUME", unitId: "summary" }, { document: "RESUME", unitId: "languages" }],
+    });
+
+    expect(await prisma().application.findUniqueOrThrow({ where: { id: "app-1" } })).toMatchObject({ language: "Italian" });
+    const line = (await units("RESUME")).find((unit) => unit.id === "languages")!.text;
+    expect(line).not.toBe(english);
+    expect(line).toMatch(/^Olandese: /);
+    expect(await lastMessage()).toMatchObject({ previousLanguage: "English" });
   });
 
   it("edits the email, which the model sees once there is one", async () => {
@@ -127,7 +184,8 @@ describe("refineJob (E8-5)", () => {
       declined: true,
     });
     expect(await ask("Say I know Kubernetes")).toMatchObject({ edited: [] });
-    expect(await lastMessage()).toMatchObject({ text: "Your profile doesn't mention Kubernetes yet, so I've left it out.", edits: null });
+    // Marked, so the panel offers to add it to the profile (.scratch/profile-backprop).
+    expect(await lastMessage()).toMatchObject({ text: "Your profile doesn't mention Kubernetes yet, so I've left it out.", edits: null, declined: true });
     expect(await units("RESUME")).toEqual(resume);
   });
 

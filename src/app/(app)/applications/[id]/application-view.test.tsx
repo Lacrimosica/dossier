@@ -30,6 +30,7 @@ import {
   setApplicationTheme,
   setFollowThemeLayout,
   setProfileGroupOrder,
+  setCompanySkills,
   setShowLocations,
   setShowPhoto,
   startRegenerating,
@@ -48,6 +49,7 @@ vi.mock("./actions", () => ({
   setShowPhoto: vi.fn(async () => ({ ok: true, data: null })),
   setShowLocations: vi.fn(async () => ({ ok: true, data: null })),
   setProfileGroupOrder: vi.fn(async () => ({ ok: true, data: null })),
+  setCompanySkills: vi.fn(async () => ({ ok: true, data: null })),
   saveUnit: vi.fn(async ({ text }: { text: string }) => ({ ok: true, data: { text } })),
   startRegenerating: vi.fn(async () => ({ ok: true, data: "job-1" })),
   restoreUnit: vi.fn(async () => ({ ok: true, data: null })),
@@ -116,6 +118,7 @@ const props: ApplicationViewProps = {
     showPhoto: null,
     showLocations: false,
     profileGroupOrder: false,
+    companySkills: false,
     archived: false,
     nextInterviewAt: null,
   },
@@ -227,7 +230,7 @@ describe("the document tabs (E8-2)", () => {
   it("has a Photo switch while the profile has a photo, starting from its Show on resumes (#224)", async () => {
     const user = userEvent.setup();
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-    const profile = { ...props.profile, photo: { src: png, onResumes: true } };
+    const profile = { ...props.profile, photo: { src: png, onResumes: true, cutout: null } };
     render(<ApplicationView {...props} profile={profile} />);
     const resume = screen.getByRole("article", { name: "Resume" });
     expect(within(resume).getByRole("img", { name: profile.basics.name })).toBeInTheDocument();
@@ -240,7 +243,7 @@ describe("the document tabs (E8-2)", () => {
 
   it("shows the photo as the application says, and has no Photo switch without one (#224)", () => {
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-    const profile = { ...props.profile, photo: { src: png, onResumes: false } };
+    const profile = { ...props.profile, photo: { src: png, onResumes: false, cutout: null } };
     const { unmount } = render(<ApplicationView {...props} profile={profile} application={{ ...props.application, showPhoto: true }} />);
     expect(screen.getByRole("switch", { name: "Photo" })).toHaveAttribute("aria-checked", "true");
     expect(within(screen.getByRole("article", { name: "Resume" })).getByRole("img")).toBeInTheDocument();
@@ -282,6 +285,20 @@ describe("the document tabs (E8-2)", () => {
     expect(toggle).toHaveAttribute("aria-checked", "false");
     await user.click(toggle);
     expect(setProfileGroupOrder).toHaveBeenCalledWith({ id: "app-1", follow: true });
+  });
+
+  it("has a skills per company switch only while the profile has a company with several roles", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<ApplicationView {...props} />);
+    expect(screen.queryByRole("switch", { name: "Skills per company" })).not.toBeInTheDocument();
+    unmount();
+
+    const [first, ...rest] = props.profile.experience;
+    render(<ApplicationView {...props} profile={{ ...props.profile, experience: [{ ...first, id: "lead" }, first, ...rest] }} />);
+    const toggle = screen.getByRole("switch", { name: "Skills per company" });
+    expect(toggle).toHaveAttribute("aria-checked", "false");
+    await user.click(toggle);
+    expect(setCompanySkills).toHaveBeenCalledWith({ id: "app-1", gather: true });
   });
 
   it("changes the resume's and cover letter's theme together from the Theme menu (#226)", async () => {
@@ -362,7 +379,7 @@ describe("editing a unit (E8-3)", () => {
     const user = userEvent.setup();
     render(<ApplicationView {...props} />);
     const frame = screen.getByRole("group", { name: "Summary" });
-    expect(within(frame).getAllByRole("button").map((button) => button.textContent)).toEqual(["Edit", "Regenerate", "Ask AI", "Leave out"]);
+    expect(within(frame).getAllByRole("button").map((button) => button.textContent)).toEqual(["Edit", "Regenerate", "Ask AI", "Leave out", "To profile"]);
     await user.click(within(frame).getByRole("button", { name: "Leave out" }));
     expect(leaveOutUnit).toHaveBeenCalledWith({ id: "app-1", unitId: "summary" });
     expect(toast).toHaveBeenLastCalledWith("Left out: Summary.", { action: expect.objectContaining({ label: "Undo" }) });
@@ -790,12 +807,17 @@ describe("clearing the chat", () => {
 
   it("asks first, then empties the conversation", async () => {
     const user = userEvent.setup();
+    // Held open: the conversation goes at once, before the server answers. Once it has, the page's
+    // revalidated messages take over, which this test doesn't render.
+    let answer!: (result: { ok: true; data: null }) => void;
+    vi.mocked(clearChat).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     render(<ApplicationView {...props} messages={[reply]} />);
     await user.click(screen.getByRole("button", { name: "Clear chat" }));
     const dialog = screen.getByRole("alertdialog", { name: "Clear the chat?" });
     await user.click(within(dialog).getByRole("button", { name: "Clear chat" }));
     expect(clearChat).toHaveBeenCalledWith({ id: "app-1" });
     expect(within(log()).queryByText("Trimmed your summary.")).not.toBeInTheDocument();
+    await act(async () => answer({ ok: true, data: null }));
   });
 
   it("keeps the conversation on Cancel", async () => {
@@ -976,8 +998,8 @@ describe("one-page trimming on the Resume tab (E10-10)", () => {
     ];
     render(<ApplicationView {...props} resume={{ units: demoResumeUnits(), theme: theme("editorial"), trimmed }} />);
     const note = screen.getByRole("note");
-    expect(note).toHaveTextContent("Left out to fit the page limit:Studio Brik rolePut back1 bullet from the Fieldnote rolePut back");
-    await user.click(within(note).getByRole("button", { name: "Put back 1 bullet from the Fieldnote role" }));
+    expect(note).toHaveTextContent("Left out to fit the page limit:UX Designer role at Studio BrikPut back1 bullet from the Product Designer role at FieldnotePut back");
+    await user.click(within(note).getByRole("button", { name: "Put back 1 bullet from the Product Designer role at Fieldnote" }));
     expect(putBackTrimmed).toHaveBeenCalledWith({ id: "app-1", index: 1 });
     expect(toast).toHaveBeenLastCalledWith("Put back. The resume may run over its page limit now.");
   });
@@ -990,7 +1012,7 @@ describe("one-page trimming on the Resume tab (E10-10)", () => {
     ];
     render(<ApplicationView {...props} resume={{ units: demoResumeUnits(), theme: theme("editorial"), trimmed }} />);
     const note = screen.getByRole("note");
-    expect(note).toHaveTextContent("Left out of this resume:Studio Brik role · to fit the page limitPut backLanguagesPut back");
+    expect(note).toHaveTextContent("Left out of this resume:UX Designer role at Studio Brik · to fit the page limitPut backLanguagesPut back");
     await user.click(within(note).getByRole("button", { name: "Put back the Languages" }));
     expect(putBackTrimmed).toHaveBeenCalledWith({ id: "app-1", index: 1 });
     expect(toast).toHaveBeenLastCalledWith("Put back.");
@@ -1056,7 +1078,7 @@ describe("what's in the profile but not on the resume", () => {
   it("lists it after what was left out, in the same note", () => {
     const trimmed = [{ kind: "unit" as const, unit: { id: "experience:e3", label: "Studio Brik role", text: "Built things" }, index: 3 }];
     render(<ApplicationView {...props} resume={{ units: demoResumeUnits().filter((unit) => unit.id !== "experience:e3"), theme: theme("editorial"), trimmed }} />);
-    expect(screen.getByRole("note")).toHaveTextContent(/^Left out to fit the page limit:Studio Brik rolePut backIn your profile, not on this resume:UX Writing WorkshopAdd$/);
+    expect(screen.getByRole("note")).toHaveTextContent(/^Left out to fit the page limit:UX Designer role at Studio BrikPut backIn your profile, not on this resume:UX Writing WorkshopAdd$/);
   });
 
   it("says why it couldn't be added", async () => {
@@ -1379,5 +1401,61 @@ describe("To profile on a role (.scratch/profile-backprop)", () => {
     await user.click(screen.getByRole("button", { name: `Save points from the ${role.company} role to your profile` }));
     expect(await screen.findByRole("dialog", { name: "Save points to your profile" })).toBeInTheDocument();
     expect(await screen.findByRole("textbox", { name: "Point 1" })).toHaveValue("Led the portal");
+  });
+});
+
+describe("To profile on the other parts of a resume (.scratch/profile-backprop)", () => {
+  const withText = (id: string, text: string) => {
+    const units = demoResumeUnits();
+    units.find((unit) => unit.id === id)!.text = text;
+    return { units, theme: theme("editorial"), trimmed: [] };
+  };
+
+  it("shows on a line only while it has something the profile doesn't", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<ApplicationView {...props} />);
+    expect(screen.queryByRole("button", { name: "Save the Skills to your profile" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save the Interests to your profile" })).not.toBeInTheDocument();
+    unmount();
+
+    const interests = demoResumeUnits().find((unit) => unit.id === "interests")!.text;
+    render(<ApplicationView {...props} resume={withText("interests", `${interests} · Bouldering`)} />);
+    await user.click(screen.getByRole("button", { name: "Save the Interests to your profile" }));
+    const dialog = await screen.findByRole("dialog", { name: "Save interests to your profile" });
+    expect(within(dialog).getByRole("checkbox", { name: "Bouldering" })).toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Save to profile" }));
+    expect(addToProfile).toHaveBeenCalledWith({ id: "app-1", keys: ["interest:bouldering"], confirmed: [], levels: {} });
+  });
+
+  it("offers interests in another language to the profile chat", async () => {
+    const user = userEvent.setup();
+    render(<ApplicationView {...props} application={{ ...props.application, language: "Italian" }} resume={withText("interests", "Escursionismo")} />);
+    await user.click(screen.getByRole("button", { name: "Save the Interests to your profile" }));
+    expect(await screen.findByRole("link", { name: "Add with the profile chat" })).toHaveAttribute("href", "/profile?chat=app-1&from=interests");
+  });
+
+  it("shows on the summary only when it differs from the profile's", async () => {
+    const user = userEvent.setup();
+    const { unmount } = render(<ApplicationView {...props} resume={withText("summary", props.profile.basics.summary)} />);
+    expect(screen.queryByRole("button", { name: "Save the Summary to your profile" })).not.toBeInTheDocument();
+    unmount();
+
+    render(<ApplicationView {...props} resume={withText("summary", "Designer for clinics.")} />);
+    await user.click(screen.getByRole("button", { name: "Save the Summary to your profile" }));
+    expect(await screen.findByRole("textbox", { name: "The summary to save" })).toHaveValue("Designer for clinics.");
+  });
+});
+
+describe("a Refine reply that needs the profile (.scratch/profile-backprop)", () => {
+  it("links to the profile chat from a declined reply only", () => {
+    const messages = [
+      { id: "m1", role: "USER" as const, text: "Say I know Kubernetes", targetUnit: null, opening: false, canUndo: false, undone: false },
+      { id: "m2", role: "AI" as const, text: "Your profile doesn't mention Kubernetes yet.", targetUnit: null, opening: false, canUndo: false, undone: false, declined: true },
+      { id: "m3", role: "AI" as const, text: "Sure.", targetUnit: null, opening: false, canUndo: false, undone: false },
+    ];
+    render(<ApplicationView {...props} messages={messages} />);
+    const links = screen.getAllByRole("link", { name: "Add it to my profile" });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "/profile?chat=app-1&from=m2");
   });
 });

@@ -346,6 +346,22 @@ enum DateStyle {
   STACKED
 }
 
+/// How a resume writes a role's or degree's month and year: "Mar 2021",
+/// "03/2021", or the year alone. Not DateFormat, which is for whole dates.
+enum ResumeDateFormat {
+  MONTH_YEAR
+  NUMERIC
+  YEAR
+}
+
+/// What a role's period shows on a resume: its dates, how long it lasted
+/// ("2 yrs 3 mths"), or both. Degrees, projects and courses keep their dates.
+enum PeriodDisplay {
+  DATES
+  LENGTH
+  BOTH
+}
+
 /// Courses & certificates on a resume: one under another, or side by side in
 /// two columns, since each is only a line or two.
 enum CourseColumns {
@@ -383,6 +399,15 @@ enum PhotoShape {
   PORTRAIT
 }
 
+/// What a resume shows behind the profile photo (photo-background spec): the
+/// photo as taken, or its cutout on white or a pale tint of the accent. Without
+/// a cutout, the photo is shown as taken whatever the theme says.
+enum PhotoBackground {
+  ORIGINAL
+  WHITE
+  TINT
+}
+
 /// Where a resume shows the profile photo (#224). SIDEBAR needs a sidebar
 /// layout; other layouts put it at the end of the header.
 enum PhotoPosition {
@@ -416,8 +441,11 @@ model Theme {
   headerStyle      HeaderStyle      @default(PLAIN)
   sidebarStyle     SidebarStyle     @default(PLAIN)
   dateStyle        DateStyle        @default(INLINE)
+  dateFormat       ResumeDateFormat @default(MONTH_YEAR)
+  periodDisplay    PeriodDisplay    @default(DATES)
   photoShape       PhotoShape       @default(CIRCLE)
   photoPosition    PhotoPosition    @default(HEADER_END)
+  photoBackground  PhotoBackground  @default(ORIGINAL)
   courseColumns    CourseColumns    @default(ONE)
   educationColumns EducationColumns @default(ONE)
   markerStyle      MarkerStyle      @default(NONE)
@@ -567,6 +595,10 @@ model Application {
   /// The tailored resume's experience groups in the profile's order, not the
   /// order tailoring or the editor gave its roles (.scratch/experience-groups).
   profileGroupOrder   Boolean           @default(false)
+  /// A promotion's skills on one line after its last role, not under each
+  /// role, so the skills don't come between the points and the earlier
+  /// titles (.scratch/experience-groups).
+  companySkills       Boolean           @default(false)
   archivedAt          DateTime?
   /// The Gmail thread the application was sent in, when it went out through Gmail (E15-2).
   emailThreadId       String?
@@ -679,21 +711,25 @@ enum ChatRole {
 
 /// A message in an application's "Refine with AI" panel (APP-7).
 model ChatMessage {
-  id            String      @id @default(cuid())
-  applicationId String
-  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  role          ChatRole
-  text          String
+  id               String      @id @default(cuid())
+  applicationId    String
+  application      Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  role             ChatRole
+  text             String
   /// The unit the message is about ("About: Summary"), if any.
-  targetUnit    String?
+  targetUnit       String?
   /// Unit changes it made, with the previous text for Undo (editsSchema).
-  edits         Json?
-  undone        Boolean     @default(false)
+  edits            Json?
+  undone           Boolean     @default(false)
   /// The letter's tone before this message changed it, for Undo; null when it didn't.
-  previousTone  Tone?
+  previousTone     Tone?
+  /// The documents' language before this message switched it (the application's `language`), for Undo; null when it didn't.
+  previousLanguage String?
   /// For AI messages, the prompt version that wrote it (E6-5).
-  writtenWith   String?
-  createdAt     DateTime    @default(now())
+  writtenWith      String?
+  /// An AI reply that made no edits because the profile lacks a fact, so the panel offers to add it there (.scratch/profile-backprop).
+  declined         Boolean     @default(false)
+  createdAt        DateTime    @default(now())
 
   @@index([applicationId, createdAt])
 }

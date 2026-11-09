@@ -178,6 +178,22 @@ describe("ResumeDocument", () => {
     expect(second.children).toHaveLength(1);
   });
 
+  it("prints a promotion's skills once after its last role with the skills per company switch", () => {
+    const [northwind, ...rest] = profile.experience;
+    const promoted = {
+      ...profile,
+      experience: [{ ...northwind, id: "lead", role: "Lead Product Designer", startYear: 2023, startMonth: 4 }, { ...northwind, current: false, endYear: 2023, endMonth: 3 }, ...rest],
+    };
+    const names = northwind.skillIds.map((id) => profile.skills.find((skill) => skill.id === id)!.name).join(", ");
+    const { container } = render(<ResumeDocument theme={theme("editorial")} profile={promoted} paper="A4" today={today} companySkills />);
+    const group = container.querySelector('[data-unit="experience:lead"]')!.parentElement!;
+    const lines = [...group.querySelectorAll("p")].filter((line) => line.textContent?.startsWith("Skills · "));
+    expect(lines.map((line) => line.textContent)).toEqual([`Skills · ${names}`]);
+    // After both roles, not inside either.
+    expect(lines[0].closest("[data-unit]")).toBeNull();
+    expect(group.lastElementChild).toBe(lines[0]);
+  });
+
   describe("a role without a title or place (.scratch/optional-role-fields)", () => {
     const [northwind, ...rest] = profile.experience;
     const withRole = (change: Partial<typeof northwind>) => ({ ...profile, experience: [{ ...northwind, ...change }, ...rest] });
@@ -322,6 +338,14 @@ describe("ResumeDocument", () => {
     expect(screen.getByRole("heading", { name: "Esperienze nel terzo settore" }).closest("section")).toHaveTextContent("Fieldnote");
   });
 
+  it("writes dates in the theme's format, and a role's length where the theme's Period asks for it", () => {
+    render(<ResumeDocument theme={{ ...theme("editorial"), dateFormat: "YEAR", periodDisplay: "BOTH" }} profile={profile} paper="A4" today={today} />);
+    // Mar 2021 to Sep 2026, both months counted.
+    expect(screen.getByText("2021 – Present · 5 yrs 7 mths")).toBeInTheDocument();
+    // Projects keep their dates, without a length.
+    expect(screen.getByText("Tidewater design tokens").closest("[data-unit]")).toHaveTextContent(/2023 – Present(?! ·)/);
+  });
+
   it("keeps English headings for a language without its own", () => {
     render(<ResumeDocument theme={theme("editorial")} profile={profile} paper="A4" today={today} language="Hebrew" />);
     expect(sectionTitles()).toEqual(["Profile", "Experience", "Projects", "Education", "Courses & certificates", "Publications", "Skills", "Languages", "Interests"]);
@@ -444,7 +468,7 @@ describe("ResumeDocument", () => {
 
   describe("the photo (#224)", () => {
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-    const withPhoto = { ...profile, photo: { src: png, onResumes: true } };
+    const withPhoto = { ...profile, photo: { src: png, onResumes: true, cutout: null } };
     const photo = () => screen.queryByRole("img", { name: profile.basics.name });
 
     it("sits at the end of the header, beside the name, headline and contacts", () => {
@@ -493,8 +517,41 @@ describe("ResumeDocument", () => {
       expect(photo()!.className).not.toMatch(/photoCircle|photoRounded/);
     });
 
+    describe("its background (photo-background spec)", () => {
+      const webp = "data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==";
+      const withCutout = { ...profile, photo: { src: png, onResumes: true, cutout: webp } };
+
+      it("draws the cutout on white or the accent's tint", () => {
+        const { unmount } = render(<ResumeDocument theme={{ ...theme("editorial"), photoBackground: "WHITE" }} profile={withCutout} paper="A4" today={today} />);
+        expect(photo()).toHaveAttribute("src", webp);
+        expect(photo()!.className).toMatch(/photoOnWhite/);
+        expect(photo()!.className).toMatch(/photoCircle/);
+        unmount();
+
+        render(<ResumeDocument theme={{ ...theme("editorial"), photoBackground: "TINT" }} profile={withCutout} paper="A4" today={today} />);
+        expect(photo()).toHaveAttribute("src", webp);
+        expect(photo()!.className).toMatch(/photoOnTint/);
+      });
+
+      it("draws the photo as taken for a theme that says so, or without a cutout", () => {
+        const { unmount } = render(<ResumeDocument theme={theme("editorial")} profile={withCutout} paper="A4" today={today} />);
+        expect(photo()).toHaveAttribute("src", png);
+        expect(photo()!.className).not.toMatch(/photoOn/);
+        unmount();
+
+        render(<ResumeDocument theme={{ ...theme("editorial"), photoBackground: "WHITE" }} profile={withPhoto} paper="A4" today={today} />);
+        expect(photo()).toHaveAttribute("src", png);
+        expect(photo()!.className).not.toMatch(/photoOn/);
+      });
+
+      it("keeps the cutout off with the photo", () => {
+        render(<ResumeDocument theme={{ ...theme("editorial"), photoBackground: "WHITE" }} profile={withCutout} paper="A4" showPhoto={false} today={today} />);
+        expect(photo()).toBeNull();
+      });
+    });
+
     it("follows Show on resumes, unless the application's switch says otherwise", () => {
-      const hidden = { ...profile, photo: { src: png, onResumes: false } };
+      const hidden = { ...profile, photo: { src: png, onResumes: false, cutout: null } };
       const cases = [
         { profile: withPhoto, showPhoto: undefined, shown: true },
         { profile: withPhoto, showPhoto: null, shown: true },

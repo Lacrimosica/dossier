@@ -37,6 +37,7 @@ export function ProfileEditor({
   companiesKeptApart,
   aiReady,
   strict,
+  chatDraft = null,
 }: {
   initial: ProfileData;
   section: SectionId;
@@ -47,6 +48,8 @@ export function ProfileEditor({
   aiReady: boolean;
   /** Settings → "Never invent experience". */
   strict: boolean;
+  /** Opens "Add with AI" at once with this message ready, from an application (.scratch/profile-backprop); "" opens it empty. */
+  chatDraft?: string | null;
 }) {
   const [profile, setProfile] = useState(initial);
   // Goes up when "Add with AI" saves, so the section shows the profile as saved rather than what its fields held.
@@ -101,6 +104,7 @@ export function ProfileEditor({
               profile={profile}
               aiReady={aiReady}
               strict={strict}
+              draft={chatDraft}
               onProfileChange={(saved) => {
                 setProfile(saved);
                 setRevision((current) => current + 1);

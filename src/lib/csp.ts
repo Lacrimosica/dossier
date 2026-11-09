@@ -14,12 +14,16 @@ export function createNonce(): string {
  * nonce can't cover. Nothing loads from other hosts, and no other site may
  * frame Dossier. `upgrade-insecure-requests` only over HTTPS, so a server on
  * plain HTTP in a home network keeps working. Development needs eval for
- * React's error overlay.
+ * React's error overlay. Workers only from Dossier itself: without
+ * worker-src, 'strict-dynamic' would refuse even those. The background
+ * remover's worker (photo-background spec) gets its own policy from its
+ * response, so nothing here has to allow the eval it needs.
  */
 export function contentSecurityPolicy(nonce: string, { dev = false, https = false }: { dev?: boolean; https?: boolean } = {}): string {
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ""}`,
+    "worker-src 'self'",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' blob: data:",
     "font-src 'self'",

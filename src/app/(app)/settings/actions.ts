@@ -11,7 +11,8 @@ import { applyApiKeyChange } from "@/lib/ai/api-key";
 import { keyStateOf, loadAiConfig, resolveAiConfig } from "@/lib/ai/config";
 import type { KeyState } from "@/lib/ai/provider-options";
 import { DOCUMENT_LANGUAGES } from "@/lib/document-language";
-import { deleteAllBackups } from "@/lib/backups";
+import { deleteAllBackups, writeBackup } from "@/lib/backups";
+import { logServerError } from "@/lib/log";
 import { env } from "@/lib/env";
 import { JobSearchError, testSource } from "@/lib/job-search";
 import { credentialsFor, jobSearchView, loadJobSearchConfig, requestContext } from "@/lib/job-search/config";
@@ -227,6 +228,22 @@ export const startZippingPdfs = action(z.object({}), async () => {
   const documents = await countTailoredDocuments();
   if (documents === 0) throw new ActionError("There are no tailored documents to download yet.");
   return { jobId: await startJob(zipPdfsJob, {}), documents };
+});
+
+/**
+ * "Back up now": a backup on request, named "manual" so it's told apart
+ * from the nightly ones. It leaves the schedule alone: the 03:00 run still
+ * happens, and its failure notice stays until a nightly run clears it.
+ */
+export const backUpNow = action(z.object({}), async () => {
+  try {
+    const name = await writeBackup("manual");
+    revalidatePath("/settings");
+    return { name };
+  } catch (error) {
+    logServerError("manual backup", error);
+    throw new ActionError(`The backup couldn't be written: ${error instanceof Error ? error.message : "unknown error"}`);
+  }
 });
 
 /**

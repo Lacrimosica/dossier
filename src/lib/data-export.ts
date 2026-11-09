@@ -20,9 +20,12 @@ import {
   LanguageLevel,
   MarkerScope,
   MarkerStyle,
+  PeriodDisplay,
+  PhotoBackground,
   PhotoPosition,
   PhotoShape,
   PostingSource,
+  ResumeDateFormat,
   SidebarStyle,
   StartupStatus,
   ThemeAlign,
@@ -193,9 +196,14 @@ const theme = z.object({
   headerStyle: z.enum(HeaderStyle).optional(),
   sidebarStyle: z.enum(SidebarStyle).optional(),
   dateStyle: z.enum(DateStyle).optional(),
+  /** Absent in files before themes had a date format and period. */
+  dateFormat: z.enum(ResumeDateFormat).optional(),
+  periodDisplay: z.enum(PeriodDisplay).optional(),
   /** Absent before 1.9.0 (#224). */
   photoShape: z.enum(PhotoShape).optional(),
   photoPosition: z.enum(PhotoPosition).optional(),
+  /** Absent in files before the photo's background (photo-background spec). */
+  photoBackground: z.enum(PhotoBackground).optional(),
   /** Absent in files before courses could go in two columns. */
   courseColumns: z.enum(CourseColumns).optional(),
   /** Absent in files before degrees could go in two columns. */
@@ -238,7 +246,11 @@ const chatMessage = z.object({
   edits: z.unknown().nullable(),
   undone: z.boolean(),
   previousTone: z.enum(Tone).nullable(),
+  /** Since the chat could switch the documents' language; older files have none. */
+  previousLanguage: text.nullable().default(null),
   writtenWith: text.nullable(),
+  /** Since the profile backprop; older files have none. */
+  declined: z.boolean().default(false),
   createdAt: date,
 });
 const note = z.object({ id: text, body: text, createdAt: date, updatedAt: date });
@@ -273,6 +285,8 @@ const application = z.object({
   showLocations: z.boolean().nullable().optional(),
   /** Absent in older files, which follow tailoring's group order. */
   profileGroupOrder: z.boolean().optional(),
+  /** Absent in older files, which keep each role's skills under it. */
+  companySkills: z.boolean().optional(),
   /** The job agent's (E16); absent in older files, which hold only the user's own. */
   origin: z.enum(ApplicationOrigin).optional(),
   agentScore: int.nullable().optional(),

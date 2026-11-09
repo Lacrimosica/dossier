@@ -21,6 +21,8 @@ export type ChatEntry = {
   /** A reply that changed units, which can be undone (E8-6). */
   canUndo: boolean;
   undone: boolean;
+  /** A reply that changed nothing because the profile lacks a fact, offering to add it there (.scratch/profile-backprop). */
+  declined?: boolean;
 };
 
 /** The unit the next message is about, picked with "Ask AI". */

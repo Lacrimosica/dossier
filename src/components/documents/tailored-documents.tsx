@@ -18,6 +18,7 @@ export function TailoredResume({
   showPhoto,
   showLocations,
   profileGroupOrder,
+  companySkills,
   privacyConsent,
   language,
   includeReferences,
@@ -35,6 +36,8 @@ export function TailoredResume({
   showLocations: boolean;
   /** The Group order switch: the experience groups in the profile's order, not the units'. */
   profileGroupOrder: boolean;
+  /** The Skills per company switch: a promotion's skills once, after its last role. */
+  companySkills: boolean;
   /** Settings → "Privacy consent line", for this resume's language; null leaves it off. */
   privacyConsent: string | null;
   language: string;
@@ -52,6 +55,7 @@ export function TailoredResume({
       showPhoto={showPhoto}
       showLocations={showLocations}
       profileGroupOrder={profileGroupOrder}
+      companySkills={companySkills}
       privacyConsent={privacyConsent}
       language={language}
       includeReferences={includeReferences}

@@ -1,7 +1,7 @@
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 
 import { CitationText } from "@/components/citation";
-import { MarkerScope, PhotoPosition, PhotoShape, type PaperSize, type ThemeLayout } from "@/generated/prisma/enums";
+import { MarkerScope, PhotoBackground, PhotoPosition, PhotoShape, type PaperSize, type ThemeLayout } from "@/generated/prisma/enums";
 import { HEADLINE_UNIT } from "@/lib/application-data";
 import { cn } from "@/lib/cn";
 import { documentLabels } from "@/lib/document-labels";
@@ -69,9 +69,11 @@ export function ResumeDocument({
 }: ResumeDocumentProps) {
   const resolved = resolveTheme(theme, layout);
   const labels = documentLabels(language);
-  const content = resumeContent(profile, options, labels);
+  const content = resumeContent(profile, { ...options, dateFormat: resolved.dateFormat, periodDisplay: resolved.periodDisplay }, labels);
   const { lang, dir } = documentLanguage(language, sampleText(content));
-  const { shape, position } = resolved.photo;
+  const { shape, position, background } = resolved.photo;
+  // A theme's background goes behind the cutout; without one, the photo shows as taken.
+  const cutout = background && content.photoCutout ? background : null;
   const heads = { timeline: resolved.timeline, stacked: resolved.stacked };
   // Which companies carry the marker. With only the promoted ones marked, the
   // others still step in as far, so all of Experience keeps one left edge.
@@ -79,8 +81,16 @@ export function ResumeDocument({
   const companyMarks = resolved.marker && resolved.markerScope !== MarkerScope.SECTIONS;
   const severalRolesMark = companyMarks ? styles.marked : undefined;
   const oneRoleMark = companyMarks ? (resolved.markerScope === MarkerScope.COMPANIES ? styles.marked : styles.markAligned) : undefined;
+  const skillsLine = (skills: string[]) => (
+    <p className={styles.entrySkills}>
+      <span className={styles.accent}>{`${labels.skills} · `}</span>
+      {skills.join(", ")}
+    </p>
+  );
   const photo = (size: "header" | "sidebar", className?: string) =>
-    content.photo && <ResumePhoto key="photo" src={content.photo} name={content.name} shape={shape} size={size} className={className} />;
+    content.photo && (
+      <ResumePhoto key="photo" src={cutout ? content.photoCutout! : content.photo} name={content.name} shape={shape} size={size} background={cutout} className={className} />
+    );
 
   const sidebar = [
     position === PhotoPosition.SIDEBAR && photo("sidebar"),
@@ -136,12 +146,7 @@ export function ResumeDocument({
                       ))}
                     </ul>
                   )}
-                  {entry.skills.length > 0 && (
-                    <p className={styles.entrySkills}>
-                      <span className={styles.accent}>{`${labels.skills} · `}</span>
-                      {entry.skills.join(", ")}
-                    </p>
-                  )}
+                  {entry.skills.length > 0 && skillsLine(entry.skills)}
                 </>
               ),
             });
@@ -162,6 +167,8 @@ export function ResumeDocument({
                     {company.roles.map((entry, index) => (
                       <Fragment key={entry.id}>{role(entry, styles.companyRole, "", entry.location || (heads.stacked && index === 0 ? company.location : ""), true)}</Fragment>
                     ))}
+                    {/* The Skills per company switch: every role's, once, after the last. */}
+                    {company.skills.length > 0 && skillsLine(company.skills)}
                   </>
                 ),
               })}
@@ -371,8 +378,30 @@ const SHAPE_CLASSES: Record<PhotoShape, string | undefined> = {
   [PhotoShape.PORTRAIT]: undefined,
 };
 
-/** The profile photo (#224) in the theme's shape, at its size in the header or the sidebar. */
-function ResumePhoto({ src, name, shape, size, className }: { src: string; name: string; shape: PhotoShape; size: "header" | "sidebar"; className?: string }) {
+const BACKGROUND_CLASSES: Record<Exclude<PhotoBackground, "ORIGINAL">, string | undefined> = {
+  [PhotoBackground.WHITE]: styles.photoOnWhite,
+  [PhotoBackground.TINT]: styles.photoOnTint,
+};
+
+/**
+ * The profile photo (#224) in the theme's shape, at its size in the header or
+ * the sidebar; a cutout on the theme's background (photo-background spec).
+ */
+function ResumePhoto({
+  src,
+  name,
+  shape,
+  size,
+  background,
+  className,
+}: {
+  src: string;
+  name: string;
+  shape: PhotoShape;
+  size: "header" | "sidebar";
+  background: Exclude<PhotoBackground, "ORIGINAL"> | null;
+  className?: string;
+}) {
   const { width, height } = PHOTO_SHAPES[shape][size];
   return (
     // A data URL drawn as it is, in the preview and in the PDF: there's nothing for next/image to optimise.
@@ -380,7 +409,7 @@ function ResumePhoto({ src, name, shape, size, className }: { src: string; name:
     <img
       src={src}
       alt={name}
-      className={cn(styles.photo, SHAPE_CLASSES[shape], className)}
+      className={cn(styles.photo, SHAPE_CLASSES[shape], background && BACKGROUND_CLASSES[background], className)}
       style={{ "--photo-width": width, "--photo-height": height } as CSSProperties}
     />
   );
