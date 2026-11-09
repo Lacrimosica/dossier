@@ -2,7 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { MockProvider } from "@/lib/ai/providers/mock";
 import { demoLetterUnits, demoProfile, demoResumeUnits } from "@/lib/demo-profile";
-import { unitSkills } from "@/lib/unit-text";
+import { unitSkills, unitTitle } from "@/lib/unit-text";
 import { createTestClient, resetDatabase } from "@/test/db";
 
 import { refineJob } from "./refine";
@@ -65,7 +65,7 @@ describe("refineJob (E8-5)", () => {
     expect(saved).toMatchObject({
       role: "AI",
       text: "Trimmed your summary.",
-      writtenWith: "refine-chat@10",
+      writtenWith: "refine-chat@12",
       previousTone: null,
       edits: [{ document: "RESUME", unitId: "summary", text: "Designer of calm tools.", previousText: summary.text }],
     });
@@ -82,6 +82,18 @@ describe("refineJob (E8-5)", () => {
     expect(mock.calls[0].messages[0].content).toContain(`"skills": [\n      "${before[0]}"`);
     expect((await units("RESUME")).find((unit) => unit.id === role.id)).toMatchObject({ text: role.text, skills: [...before].reverse() });
     expect((await lastMessage()).edits).toEqual([expect.objectContaining({ unitId: role.id, skills: [...before].reverse(), previousSkills: before })]);
+  });
+
+  it("changes a role's title, which the model sees, and keeps it for Undo", async () => {
+    const role = resume.find((unit) => unit.id.startsWith("experience:"))!;
+    const before = unitTitle(role, demoProfile())!;
+    const mock = reply({ reply: "Translated it.", edits: [{ document: "RESUME", unitId: role.id, text: role.text, title: "Product designer senior" }] });
+    provider.current = mock;
+    await ask("Translate my first role's title into Italian");
+
+    expect(mock.calls[0].messages[0].content).toContain(`"title": ${JSON.stringify(before)}`);
+    expect((await units("RESUME")).find((unit) => unit.id === role.id)).toMatchObject({ text: role.text, title: "Product designer senior" });
+    expect((await lastMessage()).edits).toEqual([expect.objectContaining({ unitId: role.id, title: "Product designer senior", previousTitle: before })]);
   });
 
   it("edits the email, which the model sees once there is one", async () => {

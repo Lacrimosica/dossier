@@ -119,6 +119,16 @@ describe("resumeContent", () => {
     const role = demoResumeUnits().find((unit) => unit.id.startsWith("experience:"))!;
     const own = resumeContent(profile, { units: demoResumeUnits().map((unit) => (unit.id === role.id ? { ...unit, skills: ["Figma", "Kotlin"] } : unit)) });
     expect(companies(own)[0].roles[0].skills).toEqual(["Figma", "Kotlin"]);
+    // So do role titles, unless the resume has its own, such as one translated from the chat.
+    expect(companies(content)[0].roles[0].role).toBe(profile.experience.find((entry) => `experience:${entry.id}` === role.id)!.role);
+    const titled = resumeContent(profile, { units: demoResumeUnits().map((unit) => (unit.id === role.id ? { ...unit, title: "Product designer senior" } : unit)) });
+    expect(companies(titled)[0].roles[0].role).toBe("Product designer senior");
+    const degree = demoResumeUnits().find((unit) => unit.id.startsWith("education:"))!;
+    const renamed = resumeContent(profile, { units: demoResumeUnits().map((unit) => (unit.id === degree.id ? { ...unit, title: "Laurea magistrale" } : unit)) });
+    expect(renamed.education.find((entry) => `education:${entry.id}` === degree.id)?.degree).toBe("Laurea magistrale");
+    expect(content.education.find((entry) => `education:${entry.id}` === degree.id)?.degree).toBe(
+      profile.education.find((entry) => `education:${entry.id}` === degree.id)!.degree,
+    );
     expect(content.skills).toMatch(/^Design systems · User research · Figma · /);
     expect(content.languages).toBe("Dutch: Native · English: Fluent (C2) · German: Intermediate (B1)");
     expect(content.interests).toBe("Long-distance cycling · Risograph printing · Community garden volunteer");

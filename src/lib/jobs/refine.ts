@@ -11,7 +11,7 @@ import { updateDocuments } from "@/lib/document-units";
 import { withoutPrivateParts } from "@/lib/letter-frame";
 import { prisma } from "@/lib/prisma";
 import { loadFactTexts, loadProfile } from "@/lib/profile-data";
-import { sameSkills, targetName, unitName, unitSkills } from "@/lib/unit-text";
+import { sameSkills, targetName, unitName, unitSkills, unitTitle } from "@/lib/unit-text";
 
 import { defineJob } from "./runner";
 
@@ -71,10 +71,12 @@ export const refineJob = defineJob({
 
     const match = matchSchema.safeParse(application.match);
     const [provider, options, profile, facts] = await Promise.all([getAiProvider(), loadTaskOptions(), loadProfile(), loadFactTexts(applicationId)]);
-    // Each role and project with the skills it shows, its own or the profile's, so the model can change them.
+    // Each role and project with the skills it shows, and each role and degree with its title, its own
+    // or the profile's, so the model can change them (a title in another language, translated).
     const resume = unitsOf(DocumentKind.RESUME).map((unit) => {
       const skills = unitSkills(unit, profile);
-      return skills ? { ...unit, skills } : unit;
+      const title = unitTitle(unit, profile);
+      return { ...unit, ...(skills ? { skills } : {}), ...(title !== null ? { title } : {}) };
     });
     const { data, promptVersion } = await refineChat(
       provider,
@@ -103,12 +105,17 @@ export const refineJob = defineJob({
       for (const edit of data.edits) {
         const unit = documents[edit.document]?.find((entry) => entry.id === edit.unitId);
         if (!unit) continue;
-        if (unit.text !== edit.previousText || (edit.previousSkills && !sameSkills(unitSkills(unit, profile) ?? [], edit.previousSkills))) {
+        if (
+          unit.text !== edit.previousText ||
+          (edit.previousSkills && !sameSkills(unitSkills(unit, profile) ?? [], edit.previousSkills)) ||
+          (edit.previousTitle !== undefined && unitTitle(unit, profile) !== edit.previousTitle)
+        ) {
           leftAlone.push(`the ${unitName(unit)}`);
           continue;
         }
         unit.text = edit.text;
         if (edit.skills) unit.skills = edit.skills;
+        if (edit.title !== undefined) unit.title = edit.title;
         if (edit.unverified?.length) unit.unverified = edit.unverified;
         else delete unit.unverified;
         applied.push(edit);

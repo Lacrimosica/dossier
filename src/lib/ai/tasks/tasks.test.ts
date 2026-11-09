@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { Extracted, Match } from "@/lib/application-data";
 import { demoLetterUnits, demoProfile, demoResumeUnits } from "@/lib/demo-profile";
 import { experienceMonths } from "@/lib/profile";
-import { unitSkills } from "@/lib/unit-text";
+import { unitSkills, unitTitle } from "@/lib/unit-text";
 
 import sample from "../../../../prisma/seed/prototype-sample.json";
 import type { ChatCall } from "../provider";
@@ -640,7 +640,7 @@ describe("refineChat", () => {
       declined: false,
     };
     const { data, promptVersion } = await refineChat(model(answer), input, options);
-    expect(promptVersion).toBe("refine-chat@10");
+    expect(promptVersion).toBe("refine-chat@12");
     expect(data).toEqual({
       reply: "I made the letter more formal.",
       tone: "FORMAL",
@@ -730,6 +730,36 @@ describe("refineChat", () => {
     const { data: same } = await refineChat(provider, input, options);
     expect(same.edits).toEqual([]);
     expect(sent(provider).system).toMatch(/To change only the skills, give the unit's text unchanged/);
+  });
+
+  it("changes a role's title on this resume, such as translating it", async () => {
+    const role = resume.find((unit) => unit.id.startsWith("experience:"))!;
+    const before = unitTitle(role, profile)!;
+    const answer = (title: string | null) => ({ reply: "Translated.", edits: [{ document: "RESUME", unitId: role.id, text: role.text, title }], tone: null, declined: false });
+
+    const { data } = await refineChat(model(answer(" Product designer senior ")), input, options);
+    expect(data.edits).toEqual([expect.objectContaining({ unitId: role.id, text: role.text, title: "Product designer senior", previousTitle: before })]);
+    // The same title, or none, is no edit.
+    expect((await refineChat(model(answer(before)), input, options)).data.edits).toEqual([]);
+    const provider = model(answer(null));
+    expect((await refineChat(provider, input, options)).data.edits).toEqual([]);
+    expect(sent(provider).system).toMatch(/To change only the title, give the unit's text unchanged/);
+    // A degree's name changes the same way.
+    const degree = resume.find((unit) => unit.id.startsWith("education:"))!;
+    const renamed = { reply: "Translated.", edits: [{ document: "RESUME", unitId: degree.id, text: degree.text, title: "Laurea magistrale in design" }], tone: null, declined: false };
+    expect((await refineChat(model(renamed), input, options)).data.edits).toEqual([
+      expect.objectContaining({ unitId: degree.id, title: "Laurea magistrale in design", previousTitle: unitTitle(degree, profile) }),
+    ]);
+    // A title is the resume's only for roles and degrees.
+    const other = { reply: "Done.", edits: [{ document: "RESUME", unitId: "summary", text: summary.text, title: "Boss" }], tone: null, declined: false };
+    expect((await refineChat(model(other), input, options)).data.edits).toEqual([]);
+  });
+
+  it("checks a new title with the fact guard", async () => {
+    const role = resume.find((unit) => unit.id.startsWith("experience:"))!;
+    const answer = { reply: "Done.", edits: [{ document: "RESUME", unitId: role.id, text: role.text, title: "Lead designer at Globex" }], tone: null, declined: false };
+    const { data } = await refineChat(model(answer), input, options);
+    expect(data.edits[0].unverified).toContain("Globex");
   });
 
   it("keeps the fact guard's hints on the replaced text, for Undo", async () => {

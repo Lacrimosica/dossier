@@ -420,6 +420,27 @@ describe("undoMessage (E8-6)", () => {
     expect((await units())[1]).toEqual({ ...resume[1], skills: ["Figma", "Sketch"] });
   });
 
+  it("puts a role's title back, following the profile again", async () => {
+    await prisma().document.update({
+      where: { applicationId_kind: { applicationId: "app-1", kind: "RESUME" } },
+      data: { units: [resume[0], { ...resume[1], title: "Responsabile design" }] },
+    });
+    const titleEdit = [{ document: "RESUME", unitId: "experience:e1", text: resume[1].text, previousText: resume[1].text, title: "Responsabile design", previousTitle: "" }];
+    await prisma().chatMessage.create({ data: { id: "m3", applicationId: "app-1", role: "AI", text: "Done.", edits: titleEdit } });
+    expect(await undoMessage({ id: "app-1", messageId: "m3" })).toMatchObject({ ok: true });
+    expect((await units())[1]).toEqual(resume[1]);
+  });
+
+  it("never overwrites a title changed since", async () => {
+    await prisma().document.update({
+      where: { applicationId_kind: { applicationId: "app-1", kind: "RESUME" } },
+      data: { units: [resume[0], { ...resume[1], title: "Mine" }] },
+    });
+    const titleEdit = [{ document: "RESUME", unitId: "experience:e1", text: resume[1].text, previousText: resume[1].text, title: "Responsabile design", previousTitle: "" }];
+    await prisma().chatMessage.create({ data: { id: "m3", applicationId: "app-1", role: "AI", text: "Done.", edits: titleEdit } });
+    expect(await undoMessage({ id: "app-1", messageId: "m3" })).toMatchObject({ ok: false, error: expect.stringMatching(/^You've changed the Northwind role since/) });
+  });
+
   it("never overwrites skills changed since", async () => {
     await prisma().document.update({
       where: { applicationId_kind: { applicationId: "app-1", kind: "RESUME" } },

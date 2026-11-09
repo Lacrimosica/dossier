@@ -34,6 +34,19 @@ export function unitSkills(unit: Pick<Unit, "id" | "skills">, profile: Pick<Prof
   return entry?.skillIds.flatMap((id) => names.get(id) ?? []) ?? [];
 }
 
+/**
+ * A role's title or a degree's name on a tailored resume: the unit's own, or
+ * the profile entry's while it has none. Null for any other unit.
+ */
+export function unitTitle(unit: Pick<Unit, "id" | "title">, profile: Pick<ProfileData, "experience" | "education">): string | null {
+  const role = unit.id.startsWith("experience:");
+  if (!role && !unit.id.startsWith("education:")) return null;
+  if (unit.title !== undefined) return unit.title;
+  return role
+    ? (profile.experience.find((item) => `experience:${item.id}` === unit.id)?.role ?? "")
+    : (profile.education.find((item) => `education:${item.id}` === unit.id)?.degree ?? "");
+}
+
 /** Skill names as written: trimmed, without empty ones, each once whatever its case. */
 export function cleanSkills(names: readonly string[]): string[] {
   const seen = new Set<string>();

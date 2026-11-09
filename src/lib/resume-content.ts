@@ -154,14 +154,16 @@ export function resumeContent(
 
   type Role = ProfileData["experience"][number];
   const namesOf = (skillIds: string[]) => skillIds.flatMap((id) => skillNames.get(id) ?? []);
-  /** A role and what the resume says about it: its bullets, and its skills when a tailored resume has its own. */
-  type RoleText = { entry: Role; text: string; skills?: string[] };
+  /** A role and what the resume says about it: its bullets, and its skills and title when a tailored resume has its own. */
+  type RoleText = { entry: Role; text: string; skills?: string[]; title?: string };
   const companies = (roles: RoleText[]): ExperienceSection["companies"] =>
     // A career break has no company or place, whatever was typed before it was marked one.
     companyGroups(
-      roles.map(({ entry, text, skills }) => ({
+      roles.map(({ entry, text, skills, title }) => ({
         ...entry,
         ...(entry.careerBreak ? { company: "", location: "" } : {}),
+        // A title written for this resume, such as one translated from the chat.
+        ...(title?.trim() ? { role: title } : {}),
         text,
         skills: skills ?? namesOf(entry.skillIds),
       })),
@@ -213,9 +215,10 @@ export function resumeContent(
     link: displayLink(publicationLink(entry.link)),
     href: publicationHref(entry.link),
   });
-  const education = (entry: ProfileData["education"][number], notes: string) => ({
+  // A degree's name written for this resume, such as one translated from the chat, else the profile's.
+  const education = (entry: ProfileData["education"][number], notes: string, title?: string) => ({
     id: entry.id,
-    degree: entry.degree.trim(),
+    degree: (title?.trim() || entry.degree).trim(),
     school: entry.school.trim(),
     location: showLocations ? entry.location.trim() : "",
     dates: formatDateRange(entry, dates),
@@ -267,7 +270,7 @@ export function resumeContent(
       units.flatMap((unit) => {
         if (!unit.id.startsWith(prefix)) return [];
         const entry = entries.find(({ id }) => `${prefix}${id}` === unit.id);
-        return entry ? [{ entry, text: unit.text, skills: unit.skills }] : [];
+        return entry ? [{ entry, text: unit.text, skills: unit.skills, title: unit.title }] : [];
       });
 
     // A version saved before resumes had their own headline shows the profile's.
@@ -282,9 +285,7 @@ export function resumeContent(
     const roles = withUnit("experience:", profile.experience);
     content.experience = experience(roles, profileGroupOrder ? profileOrder : [...new Set(roles.map(({ entry }) => groupOf(entry)))]);
     content.projects = withUnit("project:", profile.projects).map(({ entry, text, skills }) => project(entry, text, skills));
-    content.education = withUnit("education:", profile.education).map(({ entry, text }) =>
-      education(entry, text),
-    );
+    content.education = withUnit("education:", profile.education).map(({ entry, text, title }) => education(entry, text, title));
     // Tailoring decides which courses stay and, for page-limit.ts to trim the
     // least relevant first, keeps their units by relevance. The resume itself
     // lists them in the profile's order, so they don't read out of date order.

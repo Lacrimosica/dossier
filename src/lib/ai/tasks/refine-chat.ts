@@ -6,7 +6,7 @@ import { emailParts } from "@/lib/application-email";
 import { isFrameUnit } from "@/lib/letter-frame";
 import type { ProfileData } from "@/lib/profile";
 import { TONES } from "@/lib/tones";
-import { cleanSkills, isPublicationUnit, sameSkills, unitSkills } from "@/lib/unit-text";
+import { cleanSkills, isPublicationUnit, sameSkills, unitSkills, unitTitle } from "@/lib/unit-text";
 
 import { claimSources, guardSources, unverifiedFacts } from "../fact-guard";
 
@@ -27,7 +27,7 @@ import {
   type Task,
 } from "./prompt-parts";
 
-export const REFINE_CHAT_VERSION = "refine-chat@10";
+export const REFINE_CHAT_VERSION = "refine-chat@12";
 
 const answerSchema = z.object({
   reply: z.string(),
@@ -38,6 +38,8 @@ const answerSchema = z.object({
       text: z.string(),
       /** A role's or project's new skills; null leaves them. */
       skills: z.array(z.string()).nullable().default(null),
+      /** A role's new title or a degree's new name on this resume; null leaves it. */
+      title: z.string().nullable().default(null),
     }),
   ),
   /** A different cover letter tone, only when asked for one. */
@@ -48,8 +50,9 @@ const answerSchema = z.object({
 const INSTRUCTIONS = `You help a candidate refine their tailored resume, cover letter and application email for one job, and answer as JSON.
 
 - Change only what the request asks for. Each edit replaces one unit's whole text: give its document (RESUME, COVER_LETTER or EMAIL), its unitId and the new text. For a role or project, write bullets one per line without bullet characters.
-- A request can be about several units at once, such as all of an employer's roles: edit any of them it needs. A role can't be removed or merged into another here, and its title, employer and dates come from the profile. To condense an employer's roles, give each role only its own work, without repeating a bullet across roles, and say in reply that they can use "Leave out" on a role they don't need.
+- A request can be about several units at once, such as all of an employer's roles: edit any of them it needs. A role can't be removed or merged into another here, and its employer and dates come from the profile. To condense an employer's roles, give each role only its own work, without repeating a bullet across roles, and say in reply that they can use "Leave out" on a role they don't need.
 - A role's or project's unit lists the skills shown under it ("skills"). To change them, give skills: the whole new list, in the order to show them; otherwise null. Use only skills from the candidate's profile or already in that list. To change only the skills, give the unit's text unchanged.
+- A role's unit shows its title on this resume ("title"), and a degree's unit (unitId starting with "education:") the degree's name. To change it, such as translating it into the resume's language or using the posting's wording for the same job, give title: the new title; otherwise null. Keep the same job and seniority, and the same degree and level: never make either sound more senior, higher or different from what the profile says. A degree's school and dates come from the profile. To change only the title, give the unit's text unchanged.
 - Never edit a publication (a resume unit whose unitId starts with "publication:"): it's the candidate's citation, as they wrote it. If asked to, say they can edit it or leave it out themselves.
 - The email goes out with the resume and cover letter attached. Its "to" unit is the recipient ("Name <address>"), "subject" its subject line and "body" the whole message, from the greeting to the sign-off and the candidate's name.
 - tone: set it (WARM, DIRECT or FORMAL) only when the request asks for a different tone for the letter; otherwise null. When you change the tone, rewrite the letter's paragraphs to match. A different tone for the email is an edit to the email, not a new tone.
@@ -166,13 +169,20 @@ export const refineChat: Task<RefineInput, Refinement> = async (provider, input,
       const before = edit.document === DocumentKind.RESUME ? unitSkills(unit, profile) : null;
       const skills = before && edit.skills ? skillsAs(edit.skills, before) : null;
       const newSkills = before !== null && skills !== null && !sameSkills(skills, before);
-      if (!newText && !newSkills) continue;
+      const titleBefore = edit.document === DocumentKind.RESUME ? unitTitle(unit, profile) : null;
+      const title = edit.title?.trim() ?? "";
+      const newTitle = titleBefore !== null && Boolean(title) && title !== titleBefore;
+      if (!newText && !newSkills && !newTitle) continue;
       // E6-6: in strict mode, note what the profile and posting don't back. Text kept as it was keeps its hints.
       const checked = edit.document === DocumentKind.EMAIL ? unit.id !== "to" : unit.id !== SIGN_OFF_UNIT && !isFrameUnit(unit.id);
-      const unverified = !newText
+      // A new title is checked with the role's text, so a translated title can't bring in a name or number.
+      const unverified = !newText && !newTitle
         ? (unit.unverified ?? [])
         : sources && checked
-          ? unverifiedFacts(text, edit.document === DocumentKind.RESUME ? sources.resume : sources.other)
+          ? unverifiedFacts(
+              [newText ? text : unit.text, newTitle ? title : ""].join("\n"),
+              edit.document === DocumentKind.RESUME ? sources.resume : sources.other,
+            )
           : [];
       edits.set(`${edit.document} ${unit.id}`, {
         document: edit.document,
@@ -182,6 +192,7 @@ export const refineChat: Task<RefineInput, Refinement> = async (provider, input,
         ...(unverified.length > 0 ? { unverified } : {}),
         ...(unit.unverified?.length ? { previousUnverified: unit.unverified } : {}),
         ...(newSkills ? { skills, previousSkills: before } : {}),
+        ...(newTitle ? { title, previousTitle: titleBefore } : {}),
       });
     }
     // A new tone brings its own sign-off in English letters (APP-10).

@@ -25,7 +25,7 @@ import { addToResume, offResume } from "@/lib/off-resume";
 import { prisma } from "@/lib/prisma";
 import { loadProfile } from "@/lib/profile-data";
 import { findOrCreateSkill } from "@/lib/profile-entries";
-import { cleanSkills, cleanUnitText, isBulletUnit, isPublicationUnit, sameSkills, targetName, unitName, unitSkills } from "@/lib/unit-text";
+import { cleanSkills, cleanUnitText, isBulletUnit, isPublicationUnit, sameSkills, targetName, unitName, unitSkills, unitTitle } from "@/lib/unit-text";
 
 const GONE = "That application no longer exists.";
 const PART_GONE = "That part of the document no longer exists. Reload the page to see what's there now.";
@@ -296,7 +296,10 @@ export const undoMessage = action(z.object({ id: z.string().min(1), messageId: z
   await updateDocuments(id, async (documents, tx) => {
     const changed = edits.data.flatMap((edit) => {
       const unit = documents[edit.document]?.find((entry) => entry.id === edit.unitId);
-      const same = unit?.text === edit.text && (!edit.skills || sameSkills(unitSkills(unit, profile) ?? [], edit.skills));
+      const same =
+        unit?.text === edit.text &&
+        (!edit.skills || sameSkills(unitSkills(unit, profile) ?? [], edit.skills)) &&
+        (edit.title === undefined || unitTitle(unit, profile) === edit.title);
       return same ? [] : [`the ${unitName(unit ?? { id: edit.unitId, label: "" })}`];
     });
     if (changed.length > 0) {
@@ -310,6 +313,11 @@ export const undoMessage = action(z.object({ id: z.string().min(1), messageId: z
       if (edit.previousUnverified?.length) unit.unverified = edit.previousUnverified;
       else delete unit.unverified;
       if (edit.previousSkills) unit.skills = edit.previousSkills;
+      if (edit.previousTitle !== undefined) {
+        // Back to the profile's title, the resume follows the profile again.
+        delete unit.title;
+        if (unitTitle(unit, profile) !== edit.previousTitle) unit.title = edit.previousTitle;
+      }
     }
     if (message.previousTone) await tx.application.update({ where: { id }, data: { tone: message.previousTone } });
     // Only once, even when two clicks race.

@@ -27,6 +27,12 @@ export const unitSchema = z.object({
    * hand. Absent, the resume shows the profile entry's skills (`unitSkills`).
    */
   skills: z.array(z.string()).optional(),
+  /**
+   * A role's title or a degree's name on this resume, changed from the chat,
+   * e.g. translated into the resume's language. Absent, the resume shows the
+   * profile entry's (`unitTitle`).
+   */
+  title: z.string().optional(),
 });
 export type Unit = z.infer<typeof unitSchema>;
 
@@ -162,6 +168,9 @@ export const unitEditSchema = z.object({
   /** A role's or project's new skills, when the edit changed them, and the ones they replaced. */
   skills: z.array(z.string()).optional(),
   previousSkills: z.array(z.string()).optional(),
+  /** A role's or degree's new title, when the edit changed it, and the one it replaced. */
+  title: z.string().optional(),
+  previousTitle: z.string().optional(),
 });
 
 /**
