@@ -69,7 +69,7 @@ export function ResumeDocument({
 }: ResumeDocumentProps) {
   const resolved = resolveTheme(theme, layout);
   const labels = documentLabels(language);
-  const content = resumeContent(profile, options, labels);
+  const content = resumeContent(profile, { ...options, dateFormat: resolved.dateFormat, periodDisplay: resolved.periodDisplay }, labels);
   const { lang, dir } = documentLanguage(language, sampleText(content));
   const { shape, position, background } = resolved.photo;
   // A theme's background goes behind the cutout; without one, the photo shows as taken.

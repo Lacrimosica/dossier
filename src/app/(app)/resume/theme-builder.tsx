@@ -11,6 +11,7 @@ import {
   ACCENTS,
   ALIGNMENTS,
   COURSE_COLUMNS,
+  DATE_FORMATS,
   DATE_STYLES,
   DENSITIES,
   EDUCATION_COLUMNS,
@@ -19,6 +20,7 @@ import {
   LAYOUTS,
   MARKER_SCOPES,
   MARKER_STYLES,
+  PERIOD_DISPLAYS,
   PHOTO_BACKGROUNDS,
   PHOTO_POSITIONS,
   PHOTO_SHAPES,
@@ -149,6 +151,14 @@ export function ThemeBuilder({ draft, onChange, onSave, onCancel, saving, hasCut
       />
       <Choices label="Section titles" value={draft.headingStyle} options={options(HEADING_STYLES)} onChange={set("headingStyle")} />
       <Choices label="Dates" value={draft.dateStyle} options={options(DATE_STYLES)} onChange={set("dateStyle")} />
+      <Choices label="Date format" value={draft.dateFormat} options={options(DATE_FORMATS)} onChange={set("dateFormat")} />
+      <Choices
+        label="Period"
+        value={draft.periodDisplay}
+        options={options(PERIOD_DISPLAYS)}
+        onChange={set("periodDisplay")}
+        hint="For roles: their dates, how long each lasted (“2 yrs 3 mths”), or both."
+      />
       <Choices
         label="Education"
         value={draft.educationColumns}

@@ -10,7 +10,7 @@ describe("theme files (E5-7)", () => {
     const file = themeFile({ ...editorial, name: "Quiet green", accent: "#1F6F5C" });
     expect(file).toEqual({
       format: "dossier-theme",
-      version: 7,
+      version: 8,
       theme: expect.not.objectContaining({ id: expect.anything() }),
     });
     const read = parseThemeFile(JSON.parse(JSON.stringify(file)));
@@ -30,7 +30,7 @@ describe("theme files (E5-7)", () => {
     const look = { name, headFont, bodyFont, accent, layout, align, headingStyle, density };
     expect(parseThemeFile({ format: "dossier-theme", version: 1, theme: look })).toEqual({
       ok: true,
-      theme: { ...look, headerStyle: "PLAIN", sidebarStyle: "PLAIN", dateStyle: "INLINE", photoShape: "CIRCLE", photoPosition: "HEADER_END", photoBackground: "ORIGINAL", courseColumns: "ONE", educationColumns: "ONE", markerStyle: "NONE", markerScope: "SECTIONS" },
+      theme: { ...look, headerStyle: "PLAIN", sidebarStyle: "PLAIN", dateStyle: "INLINE", dateFormat: "MONTH_YEAR", periodDisplay: "DATES", photoShape: "CIRCLE", photoPosition: "HEADER_END", photoBackground: "ORIGINAL", courseColumns: "ONE", educationColumns: "ONE", markerStyle: "NONE", markerScope: "SECTIONS" },
     });
   });
 
@@ -76,11 +76,21 @@ describe("theme files (E5-7)", () => {
     expect(parseThemeFile({ format: "dossier-theme", version: 6, theme: look })).toEqual({ ok: true, theme: { ...look, photoBackground: "ORIGINAL" } });
   });
 
+  it("keeps the date format and period, and reads version 7 files without them as months and dates", () => {
+    expect(parseThemeFile(themeFile({ ...editorial, dateFormat: "NUMERIC", periodDisplay: "LENGTH" }))).toMatchObject({
+      ok: true,
+      theme: { dateFormat: "NUMERIC", periodDisplay: "LENGTH" },
+    });
+    const { dateFormat, periodDisplay, ...look } = themeFile(editorial).theme;
+    expect([dateFormat, periodDisplay]).toEqual(["MONTH_YEAR", "DATES"]);
+    expect(parseThemeFile({ format: "dossier-theme", version: 7, theme: look })).toEqual({ ok: true, theme: { ...look, dateFormat: "MONTH_YEAR", periodDisplay: "DATES" } });
+  });
+
   it("refuses other files, newer versions, unknown fonts and bad colors, in plain words", () => {
     const file = themeFile(editorial);
     expect(parseThemeFile({ hello: "world" })).toEqual({ ok: false, error: "That file isn't a Dossier theme." });
     expect(parseThemeFile(null)).toEqual({ ok: false, error: "That file isn't a Dossier theme." });
-    expect(parseThemeFile({ ...file, version: 8 })).toEqual({ ok: false, error: "That theme comes from a newer version of Dossier. Update this server first." });
+    expect(parseThemeFile({ ...file, version: 9 })).toEqual({ ok: false, error: "That theme comes from a newer version of Dossier. Update this server first." });
     expect(parseThemeFile({ ...file, theme: { ...file.theme, headFont: "COMIC_SANS" } })).toEqual({
       ok: false,
       error: "That theme uses a font Dossier doesn't have (COMIC_SANS).",

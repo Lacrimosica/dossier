@@ -8,9 +8,11 @@ import {
   MarkerScope,
   MarkerStyle,
   PaperSize,
+  PeriodDisplay,
   PhotoBackground,
   PhotoPosition,
   PhotoShape,
+  ResumeDateFormat,
   SidebarStyle,
   ThemeAlign,
   ThemeFont,
@@ -39,6 +41,10 @@ export type ThemeData = {
   headerStyle: HeaderStyle;
   sidebarStyle: SidebarStyle;
   dateStyle: DateStyle;
+  /** "Mar 2021", "03/2021" or "2021". */
+  dateFormat: ResumeDateFormat;
+  /** A role's dates, its length, or both. */
+  periodDisplay: PeriodDisplay;
   /** The profile photo's shape and place (#224). */
   photoShape: PhotoShape;
   photoPosition: PhotoPosition;
@@ -58,6 +64,8 @@ export const THEME_STYLE_DEFAULTS = {
   headerStyle: HeaderStyle.PLAIN,
   sidebarStyle: SidebarStyle.PLAIN,
   dateStyle: DateStyle.INLINE,
+  dateFormat: ResumeDateFormat.MONTH_YEAR,
+  periodDisplay: PeriodDisplay.DATES,
   photoShape: PhotoShape.CIRCLE,
   photoPosition: PhotoPosition.HEADER_END,
   photoBackground: PhotoBackground.ORIGINAL,
@@ -243,6 +251,18 @@ export const DATE_STYLES: Record<DateStyle, { label: string }> = {
   [DateStyle.STACKED]: { label: "Two lines" },
 };
 
+export const DATE_FORMATS: Record<ResumeDateFormat, { label: string }> = {
+  [ResumeDateFormat.MONTH_YEAR]: { label: "Mar 2021" },
+  [ResumeDateFormat.NUMERIC]: { label: "03/2021" },
+  [ResumeDateFormat.YEAR]: { label: "2021" },
+};
+
+export const PERIOD_DISPLAYS: Record<PeriodDisplay, { label: string }> = {
+  [PeriodDisplay.DATES]: { label: "Dates" },
+  [PeriodDisplay.LENGTH]: { label: "Length" },
+  [PeriodDisplay.BOTH]: { label: "Dates and length" },
+};
+
 export const COURSE_COLUMNS: Record<CourseColumns, { label: string }> = {
   [CourseColumns.ONE]: { label: "One column" },
   [CourseColumns.TWO]: { label: "Two columns" },
@@ -325,6 +345,8 @@ export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layou
     contactSeparator: bold ? " | " : CONTACT_SEPARATOR,
     timeline: theme.dateStyle === DateStyle.TIMELINE,
     stacked: theme.dateStyle === DateStyle.STACKED,
+    dateFormat: theme.dateFormat,
+    periodDisplay: theme.periodDisplay,
     /** Courses side by side; each then has its dates on its own line, whatever the date style. */
     courseColumns: theme.courseColumns === CourseColumns.TWO,
     /** Degrees side by side, laid out as courses are. */

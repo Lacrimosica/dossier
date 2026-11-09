@@ -1,8 +1,9 @@
+import type { PeriodDisplay, ResumeDateFormat } from "@/generated/prisma/enums";
 import { HEADLINE_UNIT, type Unit } from "@/lib/application-data";
 import { ageLabel, ENGLISH_LABELS, languagesLine, type DocumentLabels } from "@/lib/document-labels";
 import { publicationHref, publicationLink } from "@/lib/citation";
 import { companyGroups, companySpan } from "@/lib/companies";
-import { ageOn, formatBirthDate, formatDateRange, formatDuration, resumeCourses, resumePublications, type Basics, type ProfileData } from "@/lib/profile";
+import { ageOn, formatBirthDate, formatDateRange, formatDuration, formatPeriod, resumeCourses, resumePublications, type Basics, type ProfileData } from "@/lib/profile";
 import { cleanSkills } from "@/lib/unit-text";
 
 // What a resume shows, worked out from the profile (the base resume) or from
@@ -115,7 +116,11 @@ export type ResumeOptions = {
   profileGroupOrder?: boolean;
   /** A promotion's skills on one line after its last role, rather than under each role. */
   companySkills?: boolean;
-  /** For "Age N"; defaults to now. */
+  /** A theme's Date format: "Mar 2021", "03/2021" or "2021". */
+  dateFormat?: ResumeDateFormat;
+  /** A theme's Period: a role's dates, its length, or both. */
+  periodDisplay?: PeriodDisplay;
+  /** For "Age N" and an ongoing role's length; defaults to now. */
   today?: Date;
 };
 
@@ -156,12 +161,14 @@ const lines = (text: string) =>
 /** What the resume shows, with its dates and levels in the words of `labels`. */
 export function resumeContent(
   profile: ProfileData,
-  { units, includeReferences = false, showPhoto, showLocations = false, profileGroupOrder = false, companySkills = false, today = new Date() }: ResumeOptions = {},
+  { units, includeReferences = false, showPhoto, showLocations = false, profileGroupOrder = false, companySkills = false, dateFormat, periodDisplay, today = new Date() }: ResumeOptions = {},
   labels: DocumentLabels = ENGLISH_LABELS,
 ): ResumeContent {
   const { basics } = profile;
   const skillNames = new Map(profile.skills.map((skill) => [skill.id, skill.name]));
-  const dates = { locale: labels.locale, present: labels.present };
+  const dates = { locale: labels.locale, present: labels.present, format: dateFormat };
+  // Only roles show how long they lasted; a degree's or project's length says little.
+  const period = { ...dates, display: periodDisplay, today };
 
   type Role = ProfileData["experience"][number];
   const namesOf = (skillIds: string[]) => skillIds.flatMap((id) => skillNames.get(id) ?? []);
@@ -188,13 +195,13 @@ export function resumeContent(
       return {
         company: group[0].company.trim(),
         location: onePlace,
-        dates: formatDateRange(companySpan(group), dates),
+        dates: formatPeriod(companySpan(group), period),
         skills: gathered ? cleanSkills(group.flatMap((entry) => entry.skills)) : [],
         roles: group.map((entry) => ({
           id: entry.id,
           role: entry.role.trim() || (entry.careerBreak ? labels.careerBreak : ""),
           location: showLocations && places.length > 1 ? entry.location.trim() : "",
-          dates: formatDateRange(entry, dates),
+          dates: formatPeriod(entry, period),
           bullets: lines(entry.text),
           skills: gathered ? [] : entry.skills,
         })),

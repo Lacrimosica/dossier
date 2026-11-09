@@ -146,6 +146,17 @@ describe("ThemeBuilder", () => {
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ markerStyle: "LINE" }));
   });
 
+  it("writes dates as months or years, and roles as their dates, length or both", async () => {
+    const { onChange } = renderBuilder();
+    expect(within(group("Date format")).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["Mar 2021", "03/2021", "2021"]);
+    expect(within(group("Date format")).getByRole("radio", { name: "Mar 2021" })).toBeChecked();
+    await userEvent.click(within(group("Date format")).getByRole("radio", { name: "2021" }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ dateFormat: "YEAR" }));
+    expect(within(group("Period")).getByRole("radio", { name: "Dates" })).toBeChecked();
+    await userEvent.click(within(group("Period")).getByRole("radio", { name: "Dates and length" }));
+    expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ periodDisplay: "BOTH" }));
+  });
+
   it("puts the photo on white or a tint, and says when that needs a cutout first (photo-background spec)", async () => {
     const { onChange } = renderBuilder();
     expect(within(group("Photo background")).getAllByRole("radio").map((radio) => radio.textContent)).toEqual(["As taken", "White", "Accent tint"]);

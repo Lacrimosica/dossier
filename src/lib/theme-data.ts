@@ -18,6 +18,8 @@ export const THEME_FIELDS = {
   headerStyle: true,
   sidebarStyle: true,
   dateStyle: true,
+  dateFormat: true,
+  periodDisplay: true,
   photoShape: true,
   photoPosition: true,
   photoBackground: true,

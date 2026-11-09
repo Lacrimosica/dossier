@@ -338,6 +338,14 @@ describe("ResumeDocument", () => {
     expect(screen.getByRole("heading", { name: "Esperienze nel terzo settore" }).closest("section")).toHaveTextContent("Fieldnote");
   });
 
+  it("writes dates in the theme's format, and a role's length where the theme's Period asks for it", () => {
+    render(<ResumeDocument theme={{ ...theme("editorial"), dateFormat: "YEAR", periodDisplay: "BOTH" }} profile={profile} paper="A4" today={today} />);
+    // Mar 2021 to Sep 2026, both months counted.
+    expect(screen.getByText("2021 – Present · 5 yrs 7 mths")).toBeInTheDocument();
+    // Projects keep their dates, without a length.
+    expect(screen.getByText("Tidewater design tokens").closest("[data-unit]")).toHaveTextContent(/2023 – Present(?! ·)/);
+  });
+
   it("keeps English headings for a language without its own", () => {
     render(<ResumeDocument theme={theme("editorial")} profile={profile} paper="A4" today={today} language="Hebrew" />);
     expect(sectionTitles()).toEqual(["Profile", "Experience", "Projects", "Education", "Courses & certificates", "Publications", "Skills", "Languages", "Interests"]);

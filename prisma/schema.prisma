@@ -346,6 +346,22 @@ enum DateStyle {
   STACKED
 }
 
+/// How a resume writes a role's or degree's month and year: "Mar 2021",
+/// "03/2021", or the year alone. Not DateFormat, which is for whole dates.
+enum ResumeDateFormat {
+  MONTH_YEAR
+  NUMERIC
+  YEAR
+}
+
+/// What a role's period shows on a resume: its dates, how long it lasted
+/// ("2 yrs 3 mths"), or both. Degrees, projects and courses keep their dates.
+enum PeriodDisplay {
+  DATES
+  LENGTH
+  BOTH
+}
+
 /// Courses & certificates on a resume: one under another, or side by side in
 /// two columns, since each is only a line or two.
 enum CourseColumns {
@@ -425,6 +441,8 @@ model Theme {
   headerStyle      HeaderStyle      @default(PLAIN)
   sidebarStyle     SidebarStyle     @default(PLAIN)
   dateStyle        DateStyle        @default(INLINE)
+  dateFormat       ResumeDateFormat @default(MONTH_YEAR)
+  periodDisplay    PeriodDisplay    @default(DATES)
   photoShape       PhotoShape       @default(CIRCLE)
   photoPosition    PhotoPosition    @default(HEADER_END)
   photoBackground  PhotoBackground  @default(ORIGINAL)

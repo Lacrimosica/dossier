@@ -13,7 +13,9 @@ import {
   filledBasics,
   formatDateRange,
   formatDuration,
+  formatLength,
   formatMonthYear,
+  formatPeriod,
   LANGUAGE_LEVELS,
   languageLevelLabel,
   profileStrength,
@@ -63,6 +65,37 @@ describe("dates", () => {
     expect(formatDateRange(span({ startYear: 2013, endYear: 2015 }))).toBe("2013 – 2015");
     expect(formatDateRange(span({ startYear: 2013 }))).toBe("2013");
     expect(formatDateRange(span({}))).toBe("");
+  });
+
+  it("writes dates as a theme's Date format says: month name, numeric month, or the year alone", () => {
+    const sepToMay = span({ startYear: 2015, startMonth: 9, endYear: 2018, endMonth: 5 });
+    expect(formatDateRange(sepToMay, { format: "NUMERIC" })).toBe("09/2015 – 05/2018");
+    expect(formatDateRange(sepToMay, { format: "NUMERIC", locale: "nl" })).toBe("09-2015 – 05-2018");
+    expect(formatDateRange(sepToMay, { format: "YEAR" })).toBe("2015 – 2018");
+    expect(formatMonthYear(2013, null, { format: "NUMERIC" })).toBe("2013");
+    // Both ends the same year read as one.
+    expect(formatDateRange(span({ startYear: 2020, startMonth: 2, endYear: 2020, endMonth: 9 }), { format: "YEAR" })).toBe("2020");
+  });
+
+  it("tells how long a role lasted, both months counted, up to today while it's ongoing", () => {
+    const today = new Date(2026, 10, 9);
+    expect(formatLength(span({ startYear: 2015, startMonth: 9, endYear: 2018, endMonth: 5 }))).toBe("2 yrs 9 mths");
+    expect(formatLength(span({ startYear: 2020, startMonth: 1, endYear: 2020, endMonth: 12 }))).toBe("1 yr");
+    expect(formatLength(span({ startYear: 2026, startMonth: 3, current: true }), { today })).toBe("9 mths");
+    expect(formatLength(span({ startYear: 2015, startMonth: 9, endYear: 2018, endMonth: 5 }), { locale: "de" })).toBe("2 J, 9 Mon.");
+    // Years alone only count whole years, and say nothing under one.
+    expect(formatLength(span({ startYear: 2013, endYear: 2015 }))).toBe("2 yrs");
+    expect(formatLength(span({ startYear: 2013, endYear: 2013 }))).toBe("");
+    expect(formatLength(span({ startYear: 2013 }))).toBe("");
+  });
+
+  it("shows a role's dates, its length, or both, as the theme's Period says", () => {
+    const role = span({ startYear: 2015, startMonth: 9, endYear: 2018, endMonth: 5 });
+    expect(formatPeriod(role)).toBe("Sep 2015 – May 2018");
+    expect(formatPeriod(role, { display: "LENGTH" })).toBe("2 yrs 9 mths");
+    expect(formatPeriod(role, { display: "BOTH", format: "YEAR" })).toBe("2015 – 2018 · 2 yrs 9 mths");
+    // Without a length to tell, the dates stand in.
+    expect(formatPeriod(span({ startYear: 2013 }), { display: "LENGTH" })).toBe("2013");
   });
 
   it("uses the current flag instead of an end date", () => {

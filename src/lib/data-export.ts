@@ -20,10 +20,12 @@ import {
   LanguageLevel,
   MarkerScope,
   MarkerStyle,
+  PeriodDisplay,
   PhotoBackground,
   PhotoPosition,
   PhotoShape,
   PostingSource,
+  ResumeDateFormat,
   SidebarStyle,
   StartupStatus,
   ThemeAlign,
@@ -194,6 +196,9 @@ const theme = z.object({
   headerStyle: z.enum(HeaderStyle).optional(),
   sidebarStyle: z.enum(SidebarStyle).optional(),
   dateStyle: z.enum(DateStyle).optional(),
+  /** Absent in files before themes had a date format and period. */
+  dateFormat: z.enum(ResumeDateFormat).optional(),
+  periodDisplay: z.enum(PeriodDisplay).optional(),
   /** Absent before 1.9.0 (#224). */
   photoShape: z.enum(PhotoShape).optional(),
   photoPosition: z.enum(PhotoPosition).optional(),

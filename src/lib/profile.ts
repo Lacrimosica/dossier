@@ -1,4 +1,4 @@
-import { LanguageLevel } from "@/generated/prisma/enums";
+import { LanguageLevel, PeriodDisplay, ResumeDateFormat } from "@/generated/prisma/enums";
 import type { ProfilePhoto } from "@/lib/photo";
 
 /** Proficiency levels in the order the language select lists them (PRD PRO-4). */
@@ -31,6 +31,8 @@ type DateFormatOptions = {
   locale?: string;
   /** Word for an ongoing entry. */
   present?: string;
+  /** "Mar 2021", "03/2021" or "2021": a theme's Date format; defaults to the first. */
+  format?: ResumeDateFormat;
 };
 
 /**
@@ -40,13 +42,14 @@ type DateFormatOptions = {
 export function formatMonthYear(
   year: number | null,
   month: number | null,
-  { locale = "en-US" }: DateFormatOptions = {},
+  { locale = "en-US", format = ResumeDateFormat.MONTH_YEAR }: DateFormatOptions = {},
 ): string {
   if (year === null) return "";
+  const monthStyle = month === null || format === ResumeDateFormat.YEAR ? undefined : format === ResumeDateFormat.NUMERIC ? "2-digit" : "short";
   // The profile's dates are Gregorian, even where the locale's calendar isn't (Persian).
   return new Intl.DateTimeFormat(`${locale}-u-ca-gregory`, {
     year: "numeric",
-    month: month === null ? undefined : "short",
+    month: monthStyle,
     timeZone: "UTC",
   }).format(Date.UTC(year, (month ?? 1) - 1, 1));
 }
@@ -79,13 +82,63 @@ export function formatDuration(duration: string, { locale = "en-US" }: Pick<Date
   return new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: "long" }).format(Number(match[1].replace(",", ".")));
 }
 
-/** "Mar 2021 – Present", "2013 – 2015", "Sep 2015 – May 2018", or a single date. */
+/**
+ * "Mar 2021 – Present", "2013 – 2015", "Sep 2015 – May 2018", or a single
+ * date, also when both ends read the same ("2021 – 2021" in years only).
+ */
 export function formatDateRange(span: DateSpan, options: DateFormatOptions = {}): string {
   const start = formatMonthYear(span.startYear, span.startMonth, options);
   const end = span.current
     ? (options.present ?? "Present")
     : formatMonthYear(span.endYear, span.endMonth, options);
-  return [start, end].filter(Boolean).join(" – ");
+  return [...new Set([start, end].filter(Boolean))].join(" – ");
+}
+
+/**
+ * How long something lasted, in the locale's short words: "2 yrs 3 mths",
+ * "8 mths", "2 J., 3 Mon.". Counted in whole months, both ends included, up
+ * to `today` while it's ongoing. Without both months it's whole years, since
+ * "2013 – 2015" could be anything from one to three; "" when there's no
+ * telling, or under a year of years-only dates.
+ */
+export function formatLength(span: DateSpan, { locale = "en-US", today = new Date() }: { locale?: string; today?: Date } = {}): string {
+  if (span.startYear === null) return "";
+  const end = span.current
+    ? { year: today.getFullYear(), month: today.getMonth() + 1 }
+    : span.endYear !== null
+      ? { year: span.endYear, month: span.endMonth }
+      : null;
+  if (!end) return "";
+  let years: number;
+  let months: number;
+  if (span.startMonth === null || end.month === null) {
+    years = end.year - span.startYear;
+    months = 0;
+  } else {
+    const total = (end.year - span.startYear) * 12 + end.month - span.startMonth + 1;
+    years = Math.floor(total / 12);
+    months = total % 12;
+  }
+  if (years < 0 || (years === 0 && months <= 0)) return "";
+  const unit = (value: number, name: "year" | "month") =>
+    new Intl.NumberFormat(locale, { style: "unit", unit: name, unitDisplay: "short" }).format(value);
+  const parts = [years > 0 && unit(years, "year"), months > 0 && unit(months, "month")].filter((part): part is string => !!part);
+  return new Intl.ListFormat(locale, { style: "narrow", type: "unit" }).format(parts);
+}
+
+/**
+ * A role's period as a theme shows it (Period): its dates, how long it
+ * lasted, or both. Without a length to tell, the dates stand in.
+ */
+export function formatPeriod(
+  span: DateSpan,
+  { display = PeriodDisplay.DATES, today, ...options }: DateFormatOptions & { display?: PeriodDisplay; today?: Date } = {},
+): string {
+  const dates = formatDateRange(span, options);
+  if (display === PeriodDisplay.DATES) return dates;
+  const length = formatLength(span, { locale: options.locale, today });
+  if (!length) return dates;
+  return display === PeriodDisplay.LENGTH ? length : [dates, length].filter(Boolean).join(" · ");
 }
 
 /** The Basics fields in the form's order (PRO-1). */
