@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { Dialog } from "radix-ui";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { toast, toastResult } from "@/components/toast";
 import { Button, buttonClassName } from "@/components/ui/button";
@@ -48,6 +48,7 @@ export function ProfileChat({
   aiReady,
   strict,
   onProfileChange,
+  draft = null,
 }: {
   profile: ProfileData;
   aiReady: boolean;
@@ -55,8 +56,10 @@ export function ProfileChat({
   strict: boolean;
   /** The profile as saved after applying or undoing. */
   onProfileChange: (profile: ProfileData) => void;
+  /** Opens the panel at once with this message in the box, not sent (.scratch/profile-backprop); "" opens it empty. */
+  draft?: string | null;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(draft !== null);
   return (
     // Not modal: the toast's Undo and the profile beside it stay usable, and only Close or Escape close it.
     <Dialog.Root open={open} onOpenChange={setOpen} modal={false}>
@@ -67,7 +70,7 @@ export function ProfileChat({
           className="fixed inset-y-0 right-0 z-50 flex w-[min(460px,100vw)] flex-col border-l border-line-popover bg-paper shadow-menu"
         >
           {/* Mounted only while open, so closing forgets the conversation. */}
-          {open && <ChatPanel profile={profile} aiReady={aiReady} strict={strict} onProfileChange={onProfileChange} />}
+          {open && <ChatPanel profile={profile} aiReady={aiReady} strict={strict} onProfileChange={onProfileChange} initialDraft={draft ?? ""} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
@@ -80,15 +83,35 @@ const SUGGESTIONS = [
   "A fact about me: I can start in …",
 ];
 
-function ChatPanel({ profile, aiReady, strict, onProfileChange }: { profile: ProfileData; aiReady: boolean; strict: boolean; onProfileChange: (profile: ProfileData) => void }) {
+function ChatPanel({
+  profile,
+  aiReady,
+  strict,
+  onProfileChange,
+  initialDraft = "",
+}: {
+  profile: ProfileData;
+  aiReady: boolean;
+  strict: boolean;
+  onProfileChange: (profile: ProfileData) => void;
+  initialDraft?: string;
+}) {
   const [messages, setMessages] = useState<Message[]>([]);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(initialDraft);
   const [jobId, setJobId] = useState<string | null>(null);
   const nextId = useRef(1);
   /** Answers already shown: a job's last update can arrive twice (stream, then poll). */
   const shown = useRef(new Set<string>());
   const input = useRef<HTMLTextAreaElement>(null);
   const newId = () => String(nextId.current++);
+
+  // A message brought from an application waits in the box, with the cursor after it, to finish and send.
+  useEffect(() => {
+    const box = input.current;
+    if (!initialDraft || !box) return;
+    box.focus();
+    box.setSelectionRange(box.value.length, box.value.length);
+  }, [initialDraft]);
 
   const answer = (job: { status: string; error: string | null; result: ProfileChatJobResult | null }, id: string) => {
     if ((job.status !== "DONE" && job.status !== "FAILED") || shown.current.has(id)) return;

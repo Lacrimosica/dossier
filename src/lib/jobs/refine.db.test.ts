@@ -65,7 +65,7 @@ describe("refineJob (E8-5)", () => {
     expect(saved).toMatchObject({
       role: "AI",
       text: "Trimmed your summary.",
-      writtenWith: "refine-chat@12",
+      writtenWith: "refine-chat@13",
       previousTone: null,
       edits: [{ document: "RESUME", unitId: "summary", text: "Designer of calm tools.", previousText: summary.text }],
     });
@@ -94,6 +94,27 @@ describe("refineJob (E8-5)", () => {
     expect(mock.calls[0].messages[0].content).toContain(`"title": ${JSON.stringify(before)}`);
     expect((await units("RESUME")).find((unit) => unit.id === role.id)).toMatchObject({ text: role.text, title: "Product designer senior" });
     expect((await lastMessage()).edits).toEqual([expect.objectContaining({ unitId: role.id, title: "Product designer senior", previousTitle: before })]);
+  });
+
+  it("changes the place under the name, which the model sees, and in the letter's sender too", async () => {
+    const sender = { id: "sender", label: "Sender", text: "Jane Doe\njane@example.com · Rotterdam, Netherlands" };
+    await prisma().document.update({ where: { applicationId_kind: { applicationId: "app-1", kind: "COVER_LETTER" } }, data: { units: [sender, ...letter] } });
+    const headline = resume.find((unit) => unit.id === "headline")!;
+    const mock = reply({ reply: "Translated it.", edits: [{ document: "RESUME", unitId: "headline", text: headline.text, place: "Rotterdam, Paesi Bassi" }] });
+    provider.current = mock;
+    expect(await ask("Translate my city and country into Italian")).toMatchObject({
+      edited: [{ document: "RESUME", unitId: "headline" }, { document: "COVER_LETTER", unitId: "sender" }],
+    });
+
+    expect(mock.calls[0].messages[0].content).toContain(`"place": "Rotterdam, Netherlands"`);
+    // The sender holds contact details: the model never sees it.
+    expect(JSON.stringify(mock.calls[0])).not.toContain("jane@example.com");
+    expect((await units("RESUME")).find((unit) => unit.id === "headline")).toMatchObject({ place: "Rotterdam, Paesi Bassi" });
+    expect((await units("COVER_LETTER"))[0].text).toBe("Jane Doe\njane@example.com · Rotterdam, Paesi Bassi");
+    expect((await lastMessage()).edits).toEqual([
+      expect.objectContaining({ unitId: "headline", place: "Rotterdam, Paesi Bassi", previousPlace: "Rotterdam, Netherlands" }),
+      { document: "COVER_LETTER", unitId: "sender", text: "Jane Doe\njane@example.com · Rotterdam, Paesi Bassi", previousText: sender.text },
+    ]);
   });
 
   it("edits the email, which the model sees once there is one", async () => {
@@ -127,7 +148,8 @@ describe("refineJob (E8-5)", () => {
       declined: true,
     });
     expect(await ask("Say I know Kubernetes")).toMatchObject({ edited: [] });
-    expect(await lastMessage()).toMatchObject({ text: "Your profile doesn't mention Kubernetes yet, so I've left it out.", edits: null });
+    // Marked, so the panel offers to add it to the profile (.scratch/profile-backprop).
+    expect(await lastMessage()).toMatchObject({ text: "Your profile doesn't mention Kubernetes yet, so I've left it out.", edits: null, declined: true });
     expect(await units("RESUME")).toEqual(resume);
   });
 

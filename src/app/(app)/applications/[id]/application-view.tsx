@@ -822,6 +822,7 @@ export function ApplicationView({
                     notInProfile={notInProfile}
                     strict={strict}
                     onAddToProfile={addBackToProfile}
+                    profile={profile}
                   />
                 ) : undefined
               }
@@ -952,18 +953,28 @@ export function ApplicationView({
           focusRequest={chatFocus}
         >
           {(message) =>
-            message.canUndo &&
-            (message.undone || undoing.includes(message.id) ? (
-              <span className="px-1 text-label text-muted">Undone</span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => undo(message)}
+            message.declined ? (
+              // Opens the profile chat with the request ready, so the fact is added once, for every application.
+              <Link
+                href={`/profile?chat=${encodeURIComponent(application.id)}&from=${encodeURIComponent(message.id)}`}
                 className="px-1 text-label text-muted underline underline-offset-3 hover:text-ink"
               >
-                Undo
-              </button>
-            ))
+                Add it to my profile
+              </Link>
+            ) : (
+              message.canUndo &&
+              (message.undone || undoing.includes(message.id) ? (
+                <span className="px-1 text-label text-muted">Undone</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => undo(message)}
+                  className="px-1 text-label text-muted underline underline-offset-3 hover:text-ink"
+                >
+                  Undo
+                </button>
+              ))
+            )
           }
         </RefinePanel>
       </div>

@@ -70,6 +70,7 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
       opening: index === 0 && message.role === "AI" && !message.writtenWith,
       canUndo: message.role === "AI" && (readJson(editsSchema, message.edits)?.length ?? 0) > 0,
       undone: message.undone,
+      declined: message.role === "AI" && message.declined,
     }))
     // Settings → "Show what changed" off hides the list of what was tailored (SET-5).
     .filter((message) => settings.showDiff || !message.opening);

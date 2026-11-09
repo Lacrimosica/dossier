@@ -242,6 +242,8 @@ const chatMessage = z.object({
   undone: z.boolean(),
   previousTone: z.enum(Tone).nullable(),
   writtenWith: text.nullable(),
+  /** Since the profile backprop; older files have none. */
+  declined: z.boolean().default(false),
   createdAt: date,
 });
 const note = z.object({ id: text, body: text, createdAt: date, updatedAt: date });

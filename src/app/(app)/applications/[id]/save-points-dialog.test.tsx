@@ -92,10 +92,14 @@ describe("SavePointsDialog (.scratch/profile-backprop)", () => {
     expect(screen.getByRole("button", { name: "Save to profile" })).toBeEnabled();
   });
 
-  it("says when the resume isn't in the profile's language", async () => {
-    loaded([{ text: "Condotto interviste" }], { sameLanguage: false, resumeLanguage: "Italian" });
+  it("offers the profile chat when the resume isn't in the profile's language, by line number only", async () => {
+    const user = userEvent.setup();
+    loaded([{ text: "Guidato il redesign", similar: true }, { text: "Condotto interviste" }, { text: "Formato due designer" }], { sameLanguage: false, resumeLanguage: "Italian" });
     open();
-    expect(await screen.findByText("This resume is in Italian and your profile in English. The points go in as written here.")).toBeInTheDocument();
+    expect(await screen.findByText(/^This resume is in Italian and your profile in English\./)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Add with the profile chat" })).toHaveAttribute("href", "/profile?chat=app-1&from=experience%3Ae1&lines=1,2");
+    await user.click(screen.getByRole("button", { name: "Save as written" }));
+    expect(saveBulletsToProfile).toHaveBeenCalledWith(expect.objectContaining({ bullets: ["Condotto interviste", "Formato due designer"] }));
   });
 
   it("closes with the reason when the points can't be loaded", async () => {

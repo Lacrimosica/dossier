@@ -790,12 +790,17 @@ describe("clearing the chat", () => {
 
   it("asks first, then empties the conversation", async () => {
     const user = userEvent.setup();
+    // Held open: the conversation goes at once, before the server answers. Once it has, the page's
+    // revalidated messages take over, which this test doesn't render.
+    let answer!: (result: { ok: true; data: null }) => void;
+    vi.mocked(clearChat).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
     render(<ApplicationView {...props} messages={[reply]} />);
     await user.click(screen.getByRole("button", { name: "Clear chat" }));
     const dialog = screen.getByRole("alertdialog", { name: "Clear the chat?" });
     await user.click(within(dialog).getByRole("button", { name: "Clear chat" }));
     expect(clearChat).toHaveBeenCalledWith({ id: "app-1" });
     expect(within(log()).queryByText("Trimmed your summary.")).not.toBeInTheDocument();
+    await act(async () => answer({ ok: true, data: null }));
   });
 
   it("keeps the conversation on Cancel", async () => {
@@ -976,8 +981,8 @@ describe("one-page trimming on the Resume tab (E10-10)", () => {
     ];
     render(<ApplicationView {...props} resume={{ units: demoResumeUnits(), theme: theme("editorial"), trimmed }} />);
     const note = screen.getByRole("note");
-    expect(note).toHaveTextContent("Left out to fit the page limit:Studio Brik rolePut back1 bullet from the Fieldnote rolePut back");
-    await user.click(within(note).getByRole("button", { name: "Put back 1 bullet from the Fieldnote role" }));
+    expect(note).toHaveTextContent("Left out to fit the page limit:UX Designer role at Studio BrikPut back1 bullet from the Product Designer role at FieldnotePut back");
+    await user.click(within(note).getByRole("button", { name: "Put back 1 bullet from the Product Designer role at Fieldnote" }));
     expect(putBackTrimmed).toHaveBeenCalledWith({ id: "app-1", index: 1 });
     expect(toast).toHaveBeenLastCalledWith("Put back. The resume may run over its page limit now.");
   });
@@ -990,7 +995,7 @@ describe("one-page trimming on the Resume tab (E10-10)", () => {
     ];
     render(<ApplicationView {...props} resume={{ units: demoResumeUnits(), theme: theme("editorial"), trimmed }} />);
     const note = screen.getByRole("note");
-    expect(note).toHaveTextContent("Left out of this resume:Studio Brik role · to fit the page limitPut backLanguagesPut back");
+    expect(note).toHaveTextContent("Left out of this resume:UX Designer role at Studio Brik · to fit the page limitPut backLanguagesPut back");
     await user.click(within(note).getByRole("button", { name: "Put back the Languages" }));
     expect(putBackTrimmed).toHaveBeenCalledWith({ id: "app-1", index: 1 });
     expect(toast).toHaveBeenLastCalledWith("Put back.");
@@ -1056,7 +1061,7 @@ describe("what's in the profile but not on the resume", () => {
   it("lists it after what was left out, in the same note", () => {
     const trimmed = [{ kind: "unit" as const, unit: { id: "experience:e3", label: "Studio Brik role", text: "Built things" }, index: 3 }];
     render(<ApplicationView {...props} resume={{ units: demoResumeUnits().filter((unit) => unit.id !== "experience:e3"), theme: theme("editorial"), trimmed }} />);
-    expect(screen.getByRole("note")).toHaveTextContent(/^Left out to fit the page limit:Studio Brik rolePut backIn your profile, not on this resume:UX Writing WorkshopAdd$/);
+    expect(screen.getByRole("note")).toHaveTextContent(/^Left out to fit the page limit:UX Designer role at Studio BrikPut backIn your profile, not on this resume:UX Writing WorkshopAdd$/);
   });
 
   it("says why it couldn't be added", async () => {
@@ -1379,5 +1384,19 @@ describe("To profile on a role (.scratch/profile-backprop)", () => {
     await user.click(screen.getByRole("button", { name: `Save points from the ${role.company} role to your profile` }));
     expect(await screen.findByRole("dialog", { name: "Save points to your profile" })).toBeInTheDocument();
     expect(await screen.findByRole("textbox", { name: "Point 1" })).toHaveValue("Led the portal");
+  });
+});
+
+describe("a Refine reply that needs the profile (.scratch/profile-backprop)", () => {
+  it("links to the profile chat from a declined reply only", () => {
+    const messages = [
+      { id: "m1", role: "USER" as const, text: "Say I know Kubernetes", targetUnit: null, opening: false, canUndo: false, undone: false },
+      { id: "m2", role: "AI" as const, text: "Your profile doesn't mention Kubernetes yet.", targetUnit: null, opening: false, canUndo: false, undone: false, declined: true },
+      { id: "m3", role: "AI" as const, text: "Sure.", targetUnit: null, opening: false, canUndo: false, undone: false },
+    ];
+    render(<ApplicationView {...props} messages={messages} />);
+    const links = screen.getAllByRole("link", { name: "Add it to my profile" });
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute("href", "/profile?chat=app-1&from=m2");
   });
 });

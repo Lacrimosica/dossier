@@ -62,6 +62,20 @@ describe("importExport (E10-6)", () => {
     expect(await prisma().fact.count()).toBe(3);
   });
 
+  it("keeps which Refine replies were declined, and reads older files without it (.scratch/profile-backprop)", async () => {
+    const message = await prisma().chatMessage.findFirstOrThrow({ where: { role: "AI" } });
+    await prisma().chatMessage.update({ where: { id: message.id }, data: { declined: true } });
+    const file = await asFile();
+    await importExport(prisma(), file);
+    expect(await prisma().chatMessage.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({ declined: true });
+
+    const older = { ...file, applications: file.applications.map((application) => ({ ...application, messages: application.messages.map((entry) => ({ ...entry, declined: undefined })) })) };
+    const parsed = parseExport(JSON.stringify(older));
+    if (!parsed.ok) throw new Error(parsed.error);
+    await importExport(prisma(), parsed.data);
+    expect(await prisma().chatMessage.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({ declined: false });
+  });
+
   it("keeps the next interview's date, and reads older files without it (E9-9)", async () => {
     const file = await asFile();
     const at = file.applications.find((application) => application.company === "Northstar Health")!.nextInterviewAt;

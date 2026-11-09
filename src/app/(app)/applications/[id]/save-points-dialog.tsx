@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { Dialog } from "radix-ui";
 import { useEffect, useId, useState } from "react";
 
@@ -50,6 +51,9 @@ export function SavePointsDialog({ applicationId, unit, strict, onClose }: { app
     setLoaded((state) => state && { ...state, lines: state.lines.map((line, at) => (at === index ? { ...line, ...patch } : line)) });
 
   const picked = loaded?.lines.filter((line) => line.ticked && line.text.trim()) ?? [];
+  // The chat gets the ticked lines by number, so none of their text goes into the address.
+  const ticked = loaded?.lines.flatMap((line, index) => (line.ticked && line.text.trim() ? [index] : [])) ?? [];
+  const chatHref = `/profile?chat=${encodeURIComponent(applicationId)}&from=${encodeURIComponent(unit.id)}&lines=${ticked.join(",")}`;
   const unsure = strict ? picked.filter((line) => stillMarked(line).length > 0 && !line.confirmed) : [];
 
   async function save() {
@@ -99,7 +103,8 @@ export function SavePointsDialog({ applicationId, unit, strict, onClose }: { app
             <>
               {!loaded.sameLanguage && (
                 <p className="rounded-control bg-track px-3 py-2 text-meta">
-                  This resume is in {loaded.resumeLanguage} and your profile in {loaded.profileLanguage}. The points go in as written here.
+                  This resume is in {loaded.resumeLanguage} and your profile in {loaded.profileLanguage}. The profile chat can add the ticked points in{" "}
+                  {loaded.profileLanguage}, or you can save them as written here.
                 </p>
               )}
               <ol aria-label="Points" className="flex flex-col gap-3">
@@ -144,9 +149,19 @@ export function SavePointsDialog({ applicationId, unit, strict, onClose }: { app
 
           <div className="mt-1 flex justify-end gap-2">
             <Dialog.Close className={buttonClassName("secondary", "sm")}>Cancel</Dialog.Close>
-            <Button size="sm" onClick={() => void save()} disabled={!loaded || saving || picked.length === 0 || unsure.length > 0}>
-              {picked.length > 1 ? `Save ${picked.length} points` : "Save to profile"}
+            <Button
+              size="sm"
+              variant={loaded && !loaded.sameLanguage ? "secondary" : "primary"}
+              onClick={() => void save()}
+              disabled={!loaded || saving || picked.length === 0 || unsure.length > 0}
+            >
+              {loaded && !loaded.sameLanguage ? "Save as written" : picked.length > 1 ? `Save ${picked.length} points` : "Save to profile"}
             </Button>
+            {loaded && !loaded.sameLanguage && picked.length > 0 && (
+              <Link href={chatHref} className={buttonClassName("primary", "sm")}>
+                Add with the profile chat
+              </Link>
+            )}
           </div>
         </Dialog.Content>
       </Dialog.Portal>

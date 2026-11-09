@@ -703,6 +703,8 @@ model ChatMessage {
   previousTone  Tone?
   /// For AI messages, the prompt version that wrote it (E6-5).
   writtenWith   String?
+  /// An AI reply that made no edits because the profile lacks a fact, so the panel offers to add it there (.scratch/profile-backprop).
+  declined      Boolean     @default(false)
   createdAt     DateTime    @default(now())
 
   @@index([applicationId, createdAt])
