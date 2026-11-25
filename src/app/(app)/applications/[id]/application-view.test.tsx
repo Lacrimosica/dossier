@@ -119,6 +119,7 @@ const props: ApplicationViewProps = {
     showLocations: false,
     profileGroupOrder: false,
     companySkills: false,
+    skillCategories: false,
     archived: false,
     nextInterviewAt: null,
   },
@@ -140,7 +141,7 @@ const props: ApplicationViewProps = {
   paper: "A4",
   dateFormat: "DAY_MONTH_YEAR",
   includeReferences: false,
-  privacyConsent: null,
+  footer: null,
   strict: true,
   resumeLanguage: null,
   letterDate: new Date(Date.UTC(2026, 8, 28)),
@@ -503,6 +504,17 @@ describe("editing a unit (E8-3)", () => {
     const marker = screen.getByRole("button", { name: "Check this: “40%”, “2019”" });
     await user.click(marker);
     expect(screen.getByText(/I couldn't find “40%”, “2019” in your profile or the posting/)).toBeInTheDocument();
+  });
+
+  it("lets the user edit a flagged part from the warning", async () => {
+    const user = userEvent.setup();
+    const units = demoResumeUnits().map((unit) => (unit.id === "summary" ? { ...unit, unverified: ["40%"] } : unit));
+    render(<ApplicationView {...props} resume={{ units, theme: theme("editorial") }} />);
+
+    await user.click(screen.getByRole("button", { name: "Check this: “40%”" }));
+    await user.click(screen.getByRole("button", { name: "Edit this part" }));
+
+    expect(screen.getByRole("textbox", { name: "Edit Summary" })).toHaveValue(summary.text);
   });
 });
 

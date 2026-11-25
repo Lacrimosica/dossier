@@ -45,7 +45,7 @@ export async function generateMetadata({ params }: PageProps<"/applications/[id]
 export default async function ApplicationPage({ params, searchParams }: PageProps<"/applications/[id]">) {
   const [{ id }, { tab }] = await Promise.all([params, searchParams]);
   await pullCalendar(id);
-  const [{ application, profile, settings, extracted, resume, letter, email, includeReferences, showLocations, privacyConsent, letterDate }, aiReady, unitJobs, refineJobs, emailJobs, letterJobs, timeZone, google, emails, themes] =
+  const [{ application, profile, settings, extracted, resume, letter, email, includeReferences, showLocations, footer, letterDate }, aiReady, unitJobs, refineJobs, emailJobs, letterJobs, timeZone, google, emails, themes] =
     await Promise.all([
       loadDocuments(id),
       isAiConfigured(),
@@ -74,7 +74,7 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
     }))
     // Settings → "Show what changed" off hides the list of what was tailored (SET-5).
     .filter((message) => settings.showDiff || !message.opening);
-  const { title, company, location, status, tone, language, followThemeLayout, showPhoto, profileGroupOrder, companySkills, nextInterviewAt } = application;
+  const { title, company, location, status, tone, language, followThemeLayout, showPhoto, profileGroupOrder, companySkills, skillCategories, nextInterviewAt } = application;
   // Units still being rewritten, so a reload keeps showing it.
   const rewriting = unitJobs.flatMap((job) => {
     const input = regenerateUnitJob.input.safeParse(job.input);
@@ -99,6 +99,7 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
         showLocations,
         profileGroupOrder,
         companySkills,
+        skillCategories,
         archived: application.archivedAt !== null,
         awaitingReview: application.awaitingReview,
         nextInterviewAt,
@@ -142,7 +143,7 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
       paper={settings.paper}
       dateFormat={settings.dateFormat}
       includeReferences={includeReferences}
-      privacyConsent={privacyConsent}
+      footer={footer}
       strict={settings.strict}
       resumeLanguage={settings.resumeLanguage}
       letterDate={letterDate}

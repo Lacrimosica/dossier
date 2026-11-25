@@ -10,8 +10,9 @@ import type { z } from "zod";
 import { DocumentKind } from "@/generated/prisma/enums";
 import { extractedSchema, trimmedSchema, unitsSchema, type Trimmed, type Unit } from "@/lib/application-data";
 import { prisma } from "@/lib/prisma";
-import { loadProfile } from "@/lib/profile-data";
-import { privacyConsentLine, showsRoleLocations } from "@/lib/settings";
+import { loadProfile, loadSignature } from "@/lib/profile-data";
+import { resumeFooter } from "@/lib/resume-footer";
+import { footerFor, showsRoleLocations } from "@/lib/settings";
 import { loadSettings } from "@/lib/settings-data";
 import { loadTheme, THEME_FIELDS } from "@/lib/theme-data";
 import { BUILT_IN_THEMES, type ThemeData } from "@/lib/themes";
@@ -58,7 +59,7 @@ export type DocumentData = { units: Unit[]; theme: ThemeData; trimmed?: Trimmed 
  * the same for the page and for printing (E8-8).
  */
 export async function loadDocuments(id: string) {
-  const [application, profile, settings] = await Promise.all([loadApplication(id), loadProfile(), loadSettings()]);
+  const [application, profile, settings, signature] = await Promise.all([loadApplication(id), loadProfile(), loadSettings(), loadSignature()]);
   const baseTheme = (await loadTheme(settings.baseThemeId)) ?? BUILT_IN_THEMES[0];
   const documentData = (kind: DocumentKind): DocumentData | null => {
     const document = application.documents.find((entry) => entry.kind === kind);
@@ -67,6 +68,8 @@ export async function loadDocuments(id: string) {
     return document && units ? { units, theme: document.theme ?? baseTheme, ...(trimmed?.length ? { trimmed } : {}) } : null;
   };
   const extracted = readJson(extractedSchema, application.extracted);
+  // Dated the day it was sent; until then, today. The letter and the resume's footer share it.
+  const sentDay = calendarDay(application.sentAt ?? undefined);
   return {
     application,
     profile,
@@ -80,9 +83,15 @@ export async function loadDocuments(id: string) {
     includeReferences: settings.includeRefs && extracted?.asksForReferences === true,
     /** The Locations switch, or what tailoring decided, or Settings → "Locations on resumes". */
     showLocations: showsRoleLocations(settings.roleLocations, application.showLocations),
-    /** Settings → "Privacy consent line", when it applies to the application's language. */
-    privacyConsent: privacyConsentLine(settings, application.language),
-    /** Dated the day it was sent; until then, today. */
-    letterDate: calendarDay(application.sentAt ?? undefined),
+    /** Settings → "Resume footer", when it applies to the application's language. */
+    footer: resumeFooter(footerFor(settings, application.language), {
+      language: application.language,
+      date: sentDay,
+      dateFormat: settings.dateFormat,
+      city: profile.basics.city,
+      name: profile.basics.name,
+      signature,
+    }),
+    letterDate: sentDay,
   };
 }

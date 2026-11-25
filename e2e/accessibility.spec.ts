@@ -138,6 +138,27 @@ test("axe: an application, on every tab and with a part being edited", async ({ 
   await expectAccessible(page);
 });
 
+test("axe: what's on a resume and not in the profile, and saving a role's points (.scratch/profile-backprop)", async ({ page }) => {
+  const id = application.split("/").at(-1);
+  const [resume] = await sql<{ units: { id: string; text: string }[] }>(`SELECT units FROM "Document" WHERE "applicationId" = $1 AND kind = 'RESUME'`, [id]);
+  const units = resume.units.map((unit) => (unit.id === "skills" ? { ...unit, text: `${unit.text} · Kubernetes` } : unit));
+  await sql(`UPDATE "Document" SET units = $2 WHERE "applicationId" = $1 AND kind = 'RESUME'`, [id, JSON.stringify(units)]);
+  try {
+    await page.goto(application);
+    await page.getByRole("note").getByRole("button", { name: "On this resume, not in your profile · 1" }).click();
+    await expect(page.getByRole("button", { name: "Add Kubernetes in your profile" })).toBeVisible();
+    await expectAccessible(page);
+
+    const role = page.locator('[data-unit^="experience:"]').first();
+    await role.hover();
+    await role.getByRole("button", { name: /^Save points from the .+ to your profile$/ }).click();
+    await expect(page.getByRole("dialog", { name: "Save points to your profile" }).getByRole("textbox", { name: "Point 1" })).toBeVisible();
+    await expectAccessible(page);
+  } finally {
+    await sql(`UPDATE "Document" SET units = $2 WHERE "applicationId" = $1 AND kind = 'RESUME'`, [id, JSON.stringify(resume.units)]);
+  }
+});
+
 test("axe: an application's email, once it's written", async ({ page }) => {
   const units = [
     { id: "to", label: "Recipient", text: "" },

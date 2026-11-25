@@ -103,7 +103,9 @@ export function EmailTab({
         <Field label="Subject" onCopy={subject ? () => void copy(subject, "subject") : undefined}>
           {renderUnit({ id: "subject", children: subject })}
         </Field>
-        <div data-private="solid" className="px-7 pt-6 pb-7">
+        {/* Unlike a posting, the email peeks while pointed at: it's short, and
+            it's read and edited here, which a solid blur would rule out. */}
+        <div data-private className="px-7 pt-6 pb-7">
           {renderUnit({ id: "body", className: "text-field leading-[1.6] break-words whitespace-pre-wrap", children: body })}
         </div>
 

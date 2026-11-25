@@ -28,7 +28,7 @@ import {
   type Task,
 } from "./prompt-parts";
 
-export const REFINE_CHAT_VERSION = "refine-chat@14";
+export const REFINE_CHAT_VERSION = "refine-chat@15";
 
 const answerSchema = z.object({
   reply: z.string(),
@@ -59,6 +59,7 @@ const INSTRUCTIONS = `You help a candidate refine their tailored resume, cover l
 - A role's or project's unit lists the skills shown under it ("skills"). To change them, give skills: the whole new list, in the order to show them; otherwise null. Use only skills from the candidate's profile or already in that list. To change only the skills, give the unit's text unchanged.
 - A role's unit shows its title on this resume ("title"), and a degree's unit (unitId starting with "education:") the degree's name. To change it, such as translating it into the resume's language or using the posting's wording for the same job, give title: the new title; otherwise null. Keep the same job and seniority, and the same degree and level: never make either sound more senior, higher or different from what the profile says. A degree's school and dates come from the profile. To change only the title, give the unit's text unchanged.
 - A role's and a degree's unit show their place ("place"), and the headline unit (unitId "headline") the place under the candidate's name, as "City, Country". To change one, such as translating a city or country into the resume's language ("Milan, Italy" is "Milano, Italia" in Italian), give place: the new place; otherwise null. Keep the same place: only its name changes. Changing the headline's place changes it in the cover letter's sender too. To change only the place, give the unit's text unchanged.
+- The skills unit (unitId "skills") is plain text. To sort the skills into categories, write one category per line, its name, a colon, then its skills: "Backend: TypeScript, NestJS", a newline, "Frontend: React, CSS". Put skills that fit no category on a last line without a name. Use only skills already on the resume or in the candidate's profile; a category's name is your own label for them, not a new skill.
 - A unit whose unitId starts with "group:" is a heading over a group of roles on the resume; its text is the heading. Change it like any unit, such as translating it; keep its meaning.
 - language: when the request asks for the documents in another language ("translate my resume into Italian"), that language's English name ("Italian"), and translate every unit of the resume, the letter and the email into it, with each role's title and place, each degree's name and place, the headline's place and the headings; otherwise null. This overrides the language you were told to write in. The app then puts the dates, section headings and language levels in that language itself. Names of employers, schools, products and publications stay as they are.
 - Never edit a publication (a resume unit whose unitId starts with "publication:"): it's the candidate's citation, as they wrote it. If asked to, say they can edit it or leave it out themselves.

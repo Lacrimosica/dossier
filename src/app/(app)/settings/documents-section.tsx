@@ -16,8 +16,10 @@ import { FILE_NAME_TOKENS, resolveFileName } from "@/lib/file-name";
 import {
   DATE_FORMATS,
   PAGE_LIMITS,
+  MAX_FOOTER_VERSIONS,
   PRIVACY_CONSENTS,
   ROLE_LOCATIONS,
+  type FooterVersion,
   type PageLimit,
   type PrivacyConsent,
   type RoleLocations,
@@ -28,6 +30,7 @@ import { useAutosave } from "@/hooks/use-autosave";
 
 import { addDocumentLanguage, updateSettings } from "./actions";
 import { SettingsSectionIntro } from "./settings-screen";
+import { SignatureField } from "./signature-field";
 
 export type DocumentSettings = {
   paper: PaperSize;
@@ -41,8 +44,11 @@ export type DocumentSettings = {
   includeRefs: boolean;
   pageLimit: PageLimit;
   roleLocations: RoleLocations;
+  /** "Resume footer": when it prints. */
   privacyConsent: PrivacyConsent;
-  privacyConsentText: string;
+  /** Its versions, never none, and the one in use. */
+  footers: FooterVersion[];
+  footerId: string;
 };
 
 const POSTING_LANGUAGE = "__posting";
@@ -55,16 +61,23 @@ const OTHER_LANGUAGE = "__other";
 export function DocumentsSection({
   initial,
   preview,
+  signature: initialSignature,
+  city,
 }: {
   initial: DocumentSettings;
   /** For the file name's preview: the user's name and the latest application, or sample values. */
   preview: { name: string; company: string; role: string };
+  /** The signature for resume footers, or null without one. */
+  signature: string | null;
+  /** The profile's city, which a footer's place defaults to. */
+  city: string;
 }) {
   const track = useTrackSave();
   const [settings, setSettings] = useState(initial);
   const [addingLanguage, setAddingLanguage] = useState(false);
   const [newLanguage, setNewLanguage] = useState("");
   const pattern = useRef<HTMLInputElement>(null);
+  const [signature, setSignature] = useState(initialSignature);
 
   const change = (next: Partial<DocumentSettings>) => {
     const previous = settings;
@@ -78,9 +91,27 @@ export function DocumentsSection({
     track(updateSettings({ fileNamePattern })),
   );
 
-  const { flush: flushConsent } = useAutosave(settings.privacyConsentText, (privacyConsentText) =>
-    track(updateSettings({ privacyConsentText })),
-  );
+  // Typing in a footer saves the whole list once it pauses; adding, deleting and switching save at once.
+  const { flush: flushFooters } = useAutosave(settings.footers, (footers) => track(updateSettings({ footers })));
+  const footer = settings.footers.find((version) => version.id === settings.footerId) ?? settings.footers[0];
+
+  const editFooter = (changes: Partial<FooterVersion>) =>
+    setSettings((current) => ({
+      ...current,
+      footers: current.footers.map((version) => (version.id === footer.id ? { ...version, ...changes } : version)),
+    }));
+
+  // A new version starts as a copy of the one in use, since it's usually that wording with a change or two.
+  const addFooter = () => {
+    const copy = { ...footer, id: crypto.randomUUID().slice(0, 8), name: `${footer.name || "Footer"} (copy)` };
+    change({ footers: [...settings.footers, copy], footerId: copy.id });
+  };
+
+  const deleteFooter = () => {
+    const rest = settings.footers.filter((version) => version.id !== footer.id);
+    change({ footers: rest, footerId: rest[0].id });
+    toast(`Deleted "${footer.name || "Untitled footer"}".`);
+  };
 
   const insertToken = (token: string) => {
     const input = pattern.current;
@@ -262,8 +293,8 @@ export function DocumentsSection({
 
       <Card padding="none" className="flex flex-col gap-5 px-7 py-[26px]">
         <Select
-          label="Privacy consent line"
-          hint="The sentence many Italian employers expect at the end of a CV, allowing them to process your data. The law no longer requires it, but some job ads still ask for it."
+          label="Resume footer"
+          hint="Small print at the end of resumes, such as the privacy consent many Italian employers expect, with the place, date and your signature if you like. The law no longer requires it, but some job ads still ask for it."
           value={settings.privacyConsent}
           onChange={(event) => change({ privacyConsent: event.target.value as PrivacyConsent })}
         >
@@ -274,14 +305,68 @@ export function DocumentsSection({
           ))}
         </Select>
         {settings.privacyConsent !== "never" && (
-          <Textarea
-            label="Wording"
-            hint="If a job ad asks for a particular wording, paste it here."
-            rows={3}
-            value={settings.privacyConsentText}
-            onChange={(event) => setSettings({ ...settings, privacyConsentText: event.target.value })}
-            onBlur={flushConsent}
-          />
+          <>
+            <div className="flex flex-wrap items-end gap-2">
+              <Select
+                label="Footer in use"
+                hint="Keep a version for each kind of job ad and switch between them here."
+                className="min-w-0 flex-1"
+                value={footer.id}
+                onChange={(event) => {
+                  flushFooters();
+                  change({ footerId: event.target.value });
+                }}
+              >
+                {settings.footers.map((version) => (
+                  <option key={version.id} value={version.id}>
+                    {version.name || "Untitled footer"}
+                  </option>
+                ))}
+              </Select>
+              <Button variant="secondary" size="md" disabled={settings.footers.length >= MAX_FOOTER_VERSIONS} onClick={addFooter}>
+                Add version
+              </Button>
+              {settings.footers.length > 1 && (
+                <Button variant="danger-outline" size="md" onClick={deleteFooter}>
+                  Delete
+                </Button>
+              )}
+            </div>
+            <div className="flex flex-col gap-5 rounded-control border border-line-field px-5 py-4" onBlur={flushFooters}>
+              <Input label="Footer name" hint="Only you see it." value={footer.name} maxLength={60} onChange={(event) => editFooter({ name: event.target.value })} />
+              <Textarea
+                label="Wording"
+                hint="If a job ad asks for a particular wording, paste it here. Line breaks are kept."
+                rows={3}
+                maxLength={1000}
+                value={footer.text}
+                onChange={(event) => editFooter({ text: event.target.value })}
+              />
+              <Toggle
+                label="Place and date"
+                description="Adds a line such as “Torino, 13 November 2026” under the wording: the day the application is sent, in the resume's language."
+                checked={footer.placeDate}
+                onCheckedChange={(placeDate) => editFooter({ placeDate })}
+              />
+              {footer.placeDate && (
+                <Input
+                  label="Place"
+                  hint={city ? `Leave it blank to use ${city}, from your profile.` : "Leave it blank to use the city in your profile."}
+                  placeholder={city}
+                  maxLength={100}
+                  value={footer.place}
+                  onChange={(event) => editFooter({ place: event.target.value })}
+                />
+              )}
+              <Toggle
+                label="Signature"
+                description="Signs the footer, above the place and date."
+                checked={footer.signature}
+                onCheckedChange={(on) => editFooter({ signature: on })}
+              />
+              {footer.signature && <SignatureField signature={signature} onChange={setSignature} />}
+            </div>
+          </>
         )}
       </Card>
     </>

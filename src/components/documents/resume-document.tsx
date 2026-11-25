@@ -9,12 +9,14 @@ import { documentLanguage } from "@/lib/document-language";
 import type { ProfileData } from "@/lib/profile";
 import { resumeContent, type ResumeContent, type ResumeOptions } from "@/lib/resume-content";
 import { PHOTO_SHAPES, resolveTheme, type ThemeData } from "@/lib/themes";
+import type { ResumeFooter } from "@/lib/resume-footer";
 
 import {
-  Contact,
+  ContactItem,
   ContactLine,
   DocumentPage,
   DocumentSection,
+  LinkText,
   plainGroup,
   plainUnit,
   type GroupRenderer,
@@ -34,8 +36,8 @@ type ResumeDocumentProps = ResumeOptions & {
   renderUnit?: UnitRenderer;
   /** Draws an employer's roles together; the preview's lets the chat take them on at once. */
   renderGroup?: GroupRenderer;
-  /** Settings → "Privacy consent line", printed at the very end (privacyConsentLine); null leaves it off. */
-  privacyConsent?: string | null;
+  /** Settings → "Resume footer", printed at the very end (resumeFooter); null leaves it off. */
+  footer?: ResumeFooter | null;
 };
 
 /** Enough of a resume's own words to tell its script and direction. */
@@ -64,7 +66,7 @@ export function ResumeDocument({
   language,
   renderUnit = plainUnit,
   renderGroup = plainGroup,
-  privacyConsent,
+  footer,
   ...options
 }: ResumeDocumentProps) {
   const resolved = resolveTheme(theme, layout);
@@ -99,7 +101,7 @@ export function ResumeDocument({
         <ul className={styles.contactList}>
           {content.contacts.map((item, index) => (
             <li key={index}>
-              <Contact>{item}</Contact>
+              <ContactItem item={item} />
             </li>
           ))}
         </ul>
@@ -107,7 +109,22 @@ export function ResumeDocument({
     ),
     content.skills && (
       <DocumentSection key="skills" title={labels.skills}>
-        {renderUnit({ id: "skills", children: <p>{content.skills}</p> })}
+        {renderUnit({
+          id: "skills",
+          // The Skill categories switch: a line per category, its label first, as it was written.
+          children: content.skillLines ? (
+            <div className={styles.skillLines}>
+              {content.skillLines.map((line, index) => (
+                <p key={index}>
+                  {line.label && <span className={styles.skillLabel}>{`${line.label}: `}</span>}
+                  {line.skills}
+                </p>
+              ))}
+            </div>
+          ) : (
+            <p>{content.skills}</p>
+          ),
+        })}
       </DocumentSection>
     ),
     content.languages && (
@@ -187,7 +204,7 @@ export function ResumeDocument({
               head: (
                 <EntryHead
                   title={project.name}
-                  at={project.link && <Contact>{project.link}</Contact>}
+                  at={project.link && <LinkText text={project.link} href={project.href} />}
                   dates={project.dates}
                   {...heads}
                 />
@@ -274,7 +291,7 @@ export function ResumeDocument({
                 <p className={styles.courseDetails}>
                   {entry.notes}
                   {entry.notes && entry.link && " · "}
-                  {entry.link && <Contact>{entry.link}</Contact>}
+                  {entry.link && <LinkText text={entry.link} href={entry.href} />}
                 </p>
               ),
             })}
@@ -296,15 +313,7 @@ export function ResumeDocument({
                   {entry.link && (
                     <>
                       {" "}
-                      {entry.href ? (
-                        <a href={entry.href} target="_blank" rel="noreferrer" className={styles.link}>
-                          <Contact>{entry.link}</Contact>
-                        </a>
-                      ) : (
-                        <span className={styles.link}>
-                          <Contact>{entry.link}</Contact>
-                        </span>
-                      )}
+                      <LinkText text={entry.link} href={entry.href} className={styles.link} />
                     </>
                   )}
                 </p>
@@ -366,7 +375,19 @@ export function ResumeDocument({
           </div>
         ))}
       </div>
-      {privacyConsent && <p className={styles.privacyConsent}>{privacyConsent}</p>}
+      {footer && (
+        <div className={styles.resumeFooter}>
+          {footer.text && <p className={styles.privacyConsent}>{footer.text}</p>}
+          {(footer.placeDate || footer.signature || footer.name) && (
+            <div className={styles.footerSignOff}>
+              {/* eslint-disable-next-line @next/next/no-img-element -- a data URL, which next/image can't optimise, printed to PDF */}
+              {footer.signature && <img src={footer.signature} alt="Signature" className={styles.signature} />}
+              {footer.name && <p className={styles.signedName}>{footer.name}</p>}
+              {footer.placeDate && <p className={styles.placeDate}>{footer.placeDate}</p>}
+            </div>
+          )}
+        </div>
+      )}
     </DocumentPage>
   );
 }

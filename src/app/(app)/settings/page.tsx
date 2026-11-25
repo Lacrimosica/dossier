@@ -17,7 +17,8 @@ import { loadGoogleClientConfig, redirectUri } from "@/lib/google/oauth";
 import { lastKnownTimeZone, userTimeZone } from "@/lib/time-zone";
 import { appVersion } from "@/lib/version";
 import { prisma } from "@/lib/prisma";
-import { loadProfileName } from "@/lib/profile-data";
+import { loadProfileName, loadSignature } from "@/lib/profile-data";
+import { activeFooter, footerVersions } from "@/lib/settings";
 import { loadSettings } from "@/lib/settings-data";
 import { availableUpdate } from "@/lib/update-check";
 import { USAGE_PING_HOST, usagePingChoice } from "@/lib/usage-ping";
@@ -130,9 +131,12 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             pageLimit: settings.pageLimit,
             roleLocations: settings.roleLocations,
             privacyConsent: settings.privacyConsent,
-            privacyConsentText: settings.privacyConsentText,
+            footers: footerVersions(settings),
+            footerId: activeFooter(settings).id,
           }}
           preview={await filePreview()}
+          signature={await loadSignature()}
+          city={(await prisma.profileField.findUnique({ where: { key: "city" } }))?.value ?? ""}
         />
       ) : (
         <AboutSection

@@ -599,6 +599,10 @@ model Application {
   /// role, so the skills don't come between the points and the earlier
   /// titles (.scratch/experience-groups).
   companySkills       Boolean           @default(false)
+  /// The skills section one line per category, each led by its label
+  /// ("Backend: TypeScript, NestJS"), as the person or the Refine chat wrote
+  /// it, rather than run together into one paragraph.
+  skillCategories     Boolean           @default(false)
   archivedAt          DateTime?
   /// The Gmail thread the application was sent in, when it went out through Gmail (E15-2).
   emailThreadId       String?

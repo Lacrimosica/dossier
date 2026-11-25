@@ -287,6 +287,8 @@ const application = z.object({
   profileGroupOrder: z.boolean().optional(),
   /** Absent in older files, which keep each role's skills under it. */
   companySkills: z.boolean().optional(),
+  /** Absent in older files, whose skills section is one paragraph. */
+  skillCategories: z.boolean().optional(),
   /** The job agent's (E16); absent in older files, which hold only the user's own. */
   origin: z.enum(ApplicationOrigin).optional(),
   agentScore: int.nullable().optional(),

@@ -5,11 +5,17 @@ import { photoFromFields } from "@/lib/photo";
 import { prisma } from "@/lib/prisma";
 import { basicsFromFields, factTexts, INTERESTS_KEY, interestsFromValue, inEntryOrder, type FactItem, type ProfileData } from "@/lib/profile";
 import { loadSettings } from "@/lib/settings-data";
+import { SIGNATURE_KEY, signatureFromFields } from "@/lib/signature";
 
 /** The profile's name, "" without one: for the sidebar, the sign-in greeting and file names. */
 export async function loadProfileName(): Promise<string> {
   const field = await prisma.profileField.findUnique({ where: { key: "name" } });
   return field?.value ?? "";
+}
+
+/** The signature for resume footers, or null without one. Kept apart from the profile, which the AI and the connector see. */
+export async function loadSignature(): Promise<string | null> {
+  return signatureFromFields(await prisma.profileField.findMany({ where: { key: SIGNATURE_KEY } }));
 }
 
 /**

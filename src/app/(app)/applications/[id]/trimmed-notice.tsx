@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronRight } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import type { Trimmed } from "@/lib/application-data";
 import { cn } from "@/lib/cn";
@@ -71,6 +71,10 @@ export function TrimmedNotice({
   profile?: Roles;
 }) {
   const [skillsOpen, setSkillsOpen] = useState(false);
+  // Open by default, since these are the cuts the user has to act on; it can be
+  // folded away once they've read it so the resume stays in view.
+  const [leftOpen, setLeftOpen] = useState(true);
+  const leftId = useId();
   const allByPageLimit = items.every(byPageLimit);
   const entries = offResume.filter((item) => item.kind === "entry");
   const lines = (Object.keys(LINE_HEADINGS) as (keyof typeof LINE_HEADINGS)[]).flatMap((unitId) => {
@@ -81,25 +85,36 @@ export function TrimmedNotice({
     <div role="note" className="flex flex-col gap-3 rounded-card border border-line-card bg-card px-4 py-3 text-meta">
       {items.length > 0 && (
         <div className="flex flex-col gap-1.5">
-          <p className="text-muted">{allByPageLimit ? "Left out to fit the page limit:" : "Left out of this resume:"}</p>
-          <ul className="flex flex-col gap-1">
-            {items.map((item, index) => (
-              <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-4">
-                <span data-private className="text-ink">
-                  {describe(item, profile)}
-                  {!allByPageLimit && byPageLimit(item) && <span className="text-muted"> · to fit the page limit</span>}
-                </span>
-                <button
-                  type="button"
-                  aria-label={`Put back the ${describe(item, profile)}`.replace("the 1 bullet", "1 bullet")}
-                  onClick={() => onPutBack(index)}
-                  className={ACTION}
-                >
-                  Put back
-                </button>
-              </li>
-            ))}
-          </ul>
+          <button
+            type="button"
+            aria-expanded={leftOpen}
+            aria-controls={leftId}
+            onClick={() => setLeftOpen(!leftOpen)}
+            className="flex min-h-6 w-fit items-center gap-1 text-muted hover:text-ink"
+          >
+            <ChevronRight aria-hidden className={cn("size-3.5 transition-transform", leftOpen && "rotate-90")} />
+            {allByPageLimit ? "Left out to fit the page limit:" : "Left out of this resume:"}
+          </button>
+          {leftOpen && (
+            <ul id={leftId} className="flex flex-col gap-1">
+              {items.map((item, index) => (
+                <li key={index} className="flex flex-wrap items-baseline justify-between gap-x-4">
+                  <span data-private className="text-ink">
+                    {describe(item, profile)}
+                    {!allByPageLimit && byPageLimit(item) && <span className="text-muted"> · to fit the page limit</span>}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label={`Put back the ${describe(item, profile)}`.replace("the 1 bullet", "1 bullet")}
+                    onClick={() => onPutBack(index)}
+                    className={ACTION}
+                  >
+                    Put back
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       )}
       {offResume.length > 0 && (

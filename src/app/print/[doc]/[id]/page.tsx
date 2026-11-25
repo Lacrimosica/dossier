@@ -16,7 +16,7 @@ export default async function PrintTailoredDocumentPage({ params }: PageProps<"/
   const { doc, id } = await params;
   if (doc !== "resume" && doc !== "letter") notFound();
   await verifyPrintAccess(`/print/${doc}/${id}`);
-  const { application, profile, settings, resume, letter, includeReferences, showLocations, privacyConsent, letterDate } = await loadDocuments(id);
+  const { application, profile, settings, resume, letter, includeReferences, showLocations, footer, letterDate } = await loadDocuments(id);
   const document = doc === "resume" ? resume : letter;
   if (!document) notFound();
 
@@ -33,7 +33,8 @@ export default async function PrintTailoredDocumentPage({ params }: PageProps<"/
           showLocations={showLocations}
           profileGroupOrder={application.profileGroupOrder}
           companySkills={application.companySkills}
-          privacyConsent={privacyConsent}
+          skillCategories={application.skillCategories}
+          footer={footer}
           language={application.language}
           includeReferences={includeReferences}
         />

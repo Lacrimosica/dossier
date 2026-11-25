@@ -246,19 +246,85 @@
   color: var(--accent);
 }
 
+/* The Skill categories switch: each category on its own line, led by its label. */
+.skillLines {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 1.5);
+}
+
+.skillLabel {
+  font-weight: 600;
+}
+
 .muted {
   color: var(--doc-muted);
 }
 
-/* The privacy consent line Italian CVs end with: small print, under everything, across both columns. */
-.privacyConsent {
+/* The resume's footer (Settings → Resume footer): small print under everything, across both columns, kept on one page. */
+.resumeFooter {
   margin-top: calc(var(--u) * var(--gap));
   font-size: 0.8em;
   color: var(--doc-muted);
   break-inside: avoid;
+}
+
+/* With both the text and a sign-off, they share a row rather than stacking: the text on the start side, centred on the
+   signature block beside it and lifted a touch, so it reads beside the signature rather than the place and date. */
+.resumeFooter:has(.privacyConsent):has(.footerSignOff) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: calc(var(--u) * 10);
+}
+
+/* Centred, a bottom margin lifts the text by half its size. */
+.resumeFooter:has(.footerSignOff) .privacyConsent {
+  margin-bottom: calc(var(--u) * 8);
+}
+
+.resumeFooter:has(.privacyConsent) .footerSignOff {
+  margin-top: 0;
+  max-width: none;
+}
+
+/* The footer's text, e.g. the privacy consent line Italian CVs end with. */
+.privacyConsent {
   text-wrap: pretty;
-  /* Keep the line breaks typed in Settings, e.g. "Torino, [data]" and "Firma" on lines of their own. */
+  /* Keep the line breaks typed in Settings. */
   white-space: pre-line;
+}
+
+/* The signature, the name printed under it, then the place and date, stacked and centred on the end side as on a signed form. */
+.footerSignOff {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: fit-content;
+  max-width: 45%;
+  margin-top: calc(var(--u) * 6);
+  margin-inline-start: auto;
+  text-align: center;
+}
+
+/* About 17 mm tall and at most 63 mm wide on paper, whatever size it was drawn at: the size of a pen signature. */
+.signature {
+  display: block;
+  max-width: 100%;
+  max-height: calc(var(--u) * 48);
+  object-fit: contain;
+}
+
+/* At the body text's size, not the small print's: it's who signed. */
+.signedName {
+  margin-top: calc(var(--u) * 2);
+  font-size: 1.2em;
+  font-style: italic;
+  color: var(--doc-ink);
+}
+
+.placeDate {
+  margin-top: calc(var(--u) * 2);
 }
 
 /* Courses and certificates: short, so closer together than roles. */
@@ -350,6 +416,13 @@
 
 .publication + .publication {
   margin-top: calc(var(--u) * 5);
+}
+
+/* A link in a document reads like the text around it: the address shows what it is. */
+.textLink,
+.textLink:hover {
+  color: inherit;
+  text-decoration: none;
 }
 
 .link,

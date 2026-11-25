@@ -1,7 +1,7 @@
 import type { PeriodDisplay, ResumeDateFormat } from "@/generated/prisma/enums";
 import { HEADLINE_UNIT, type Unit } from "@/lib/application-data";
 import { ageLabel, ENGLISH_LABELS, languagesLine, type DocumentLabels } from "@/lib/document-labels";
-import { publicationHref, publicationLink } from "@/lib/citation";
+import { publicationHref, publicationLink, webHref } from "@/lib/citation";
 import { companyGroups, companySpan } from "@/lib/companies";
 import { ageOn, formatBirthDate, formatDateRange, formatDuration, formatPeriod, resumeCourses, resumePublications, type Basics, type ProfileData } from "@/lib/profile";
 import { cleanSkills, GROUP_UNIT_PREFIX } from "@/lib/unit-text";
@@ -31,6 +31,8 @@ export type ResumeContent = {
     name: string;
     /** "github.com/jane/tidewater", without "https://". */
     link: string;
+    /** What the link opens, or null when it isn't a web address. */
+    href: string | null;
     dates: string;
     bullets: string[];
     skills: string[];
@@ -47,6 +49,8 @@ export type ResumeContent = {
     duration: string;
     /** "example.com/certificate", without "https://". */
     link: string;
+    /** What the link opens, or null when it isn't a web address. */
+    href: string | null;
     notes: string;
   }[];
   /** Publications (#218), word for word, in the profile's order. */
@@ -61,6 +65,11 @@ export type ResumeContent = {
   }[];
   /** "Figma · User research · …" */
   skills: string;
+  /**
+   * The skills a line per category with the Skill categories switch on
+   * (`skillCategoryLines`); null with it off, and the section is `skills` as one paragraph.
+   */
+  skillLines: SkillLine[] | null;
   /** "Dutch: Native · English: Fluent (C2)" */
   languages: string;
   /** "Bouldering · Sourdough baking · …" */
@@ -116,6 +125,8 @@ export type ResumeOptions = {
   profileGroupOrder?: boolean;
   /** A promotion's skills on one line after its last role, rather than under each role. */
   companySkills?: boolean;
+  /** The skills section a line per category, each led by its label, rather than one paragraph. */
+  skillCategories?: boolean;
   /** A theme's Date format: "Mar 2021", "03/2021" or "2021". */
   dateFormat?: ResumeDateFormat;
   /** A theme's Period: a role's dates, its length, or both. */
@@ -135,8 +146,10 @@ export function contactItems(basics: Basics, today = new Date(), labels = ENGLIS
     basics.email,
     basics.phone,
     [basics.city, basics.country].map((part) => part.trim()).filter(Boolean).join(", "),
-    basics.website,
-    basics.linkedin,
+    // Shown as "linkedin.com/in/jane", not the full address pasted from the
+    // browser: it reads cleaner, and the resume makes it a link anyway.
+    displayLink(basics.website),
+    displayLink(basics.linkedin),
     age === null ? "" : ageLabel(age, labels),
     birthDate && labels.born(birthDate),
   ]
@@ -152,6 +165,20 @@ export const displayLink = (link: string) =>
     .replace(/^www\./i, "")
     .replace(/\/$/, "");
 
+/**
+ * What a contact detail opens, worked out from its text so a sender line
+ * typed into a cover letter links just like the resume header: an email
+ * writes to it, a phone number calls it, a web address opens it. "City,
+ * Country" and "Age 34" open nothing.
+ */
+export function contactHref(item: string): string | null {
+  const text = item.trim();
+  if (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(text)) return `mailto:${text}`;
+  if (/^\+?[\d\s()./-]+$/.test(text) && (text.match(/\d/g) ?? []).length >= 6) return `tel:${text.replace(/[^\d+]/g, "")}`;
+  if (/^(?:https?:\/\/)?[^\s/@:]+\.[a-z]{2,}(?:[/?#]\S*)?$/i.test(text)) return webHref(text);
+  return null;
+}
+
 const lines = (text: string) =>
   text
     .split("\n")
@@ -161,7 +188,7 @@ const lines = (text: string) =>
 /** What the resume shows, with its dates and levels in the words of `labels`. */
 export function resumeContent(
   profile: ProfileData,
-  { units, includeReferences = false, showPhoto, showLocations = false, profileGroupOrder = false, companySkills = false, dateFormat, periodDisplay, today = new Date() }: ResumeOptions = {},
+  { units, includeReferences = false, showPhoto, showLocations = false, profileGroupOrder = false, companySkills = false, skillCategories = false, dateFormat, periodDisplay, today = new Date() }: ResumeOptions = {},
   labels: DocumentLabels = ENGLISH_LABELS,
 ): ResumeContent {
   const { basics } = profile;
@@ -230,6 +257,7 @@ export function resumeContent(
     id: entry.id,
     name: entry.name.trim(),
     link: displayLink(entry.link),
+    href: webHref(entry.link),
     dates: formatDateRange(entry, dates),
     bullets: lines(bullets),
     skills,
@@ -256,6 +284,7 @@ export function resumeContent(
     dates: formatDateRange({ ...entry, current: false }, dates),
     duration: formatDuration(entry.duration, dates),
     link: displayLink(entry.link),
+    href: webHref(entry.link),
     notes: notes.trim(),
   });
 
@@ -276,6 +305,7 @@ export function resumeContent(
     courses: resumeCourses(profile.courses).map((entry) => course(entry, entry.notes)),
     publications: resumePublications(profile.publications).map((entry) => publication(entry, entry.citation)),
     skills: profile.skills.map((skill) => skill.name).join(" · "),
+    skillLines: null,
     languages: languagesLine(profile.languages, labels),
     interests: profile.interests.join(" · "),
     references: includeReferences
@@ -326,5 +356,37 @@ export function resumeContent(
     );
   }
 
+  if (skillCategories && content.skills) content.skillLines = skillCategoryLines(content.skills);
   return content;
+}
+
+/** One line of a skills section in categories: "Backend" and "TypeScript, NestJS"; no label for skills outside any. */
+export type SkillLine = { label: string; skills: string };
+
+// A label is a few words before a colon: long enough for "Sala e banco" or
+// "Cloud & DevOps", short enough that a sentence with a colon in it isn't one.
+const LABELLED = /^([^:,·;|]{1,40}):\s*(.*)$/u;
+// Where a line holding several categories starts the next: after ". ", "; ",
+// " · " or " | ", before a label and its colon. The Refine chat is asked for a
+// line each, but a model, or a person typing in a hurry, often runs them on.
+const NEXT_CATEGORY = /(?:[.;]\s+|\s+[·|]\s+)(?=[^:,.;·|]{1,40}:\s)/u;
+
+/**
+ * The skills section's text as lines, a category to a line, each led by its
+ * label: "Backend: TypeScript, NestJS" on its own line, or run on after the
+ * last category's ". ". Bullet characters and a closing full stop go; a line
+ * without a label stays one, for skills outside any category. Text with no
+ * labels at all comes back as its lines unchanged, so the switch on a plain
+ * list changes nothing but its line breaks.
+ */
+export function skillCategoryLines(text: string): SkillLine[] {
+  return text
+    .split("\n")
+    .flatMap((line) => line.split(NEXT_CATEGORY))
+    .map((line) => line.trim().replace(/^[-•*–]\s+/u, "").replace(/\.$/u, "").trim())
+    .filter(Boolean)
+    .map((line) => {
+      const match = LABELLED.exec(line);
+      return match && match[2].trim() ? { label: match[1].trim(), skills: match[2].trim() } : { label: "", skills: line };
+    });
 }

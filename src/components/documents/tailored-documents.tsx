@@ -2,6 +2,7 @@ import type { DateFormat, PaperSize, Tone } from "@/generated/prisma/enums";
 import type { DocumentData } from "@/lib/application-documents";
 import type { ProfileData } from "@/lib/profile";
 import { withoutSidebar } from "@/lib/themes";
+import type { ResumeFooter } from "@/lib/resume-footer";
 
 import { CoverLetterDocument } from "./cover-letter-document";
 import type { GroupRenderer, UnitRenderer } from "./document-page";
@@ -19,7 +20,8 @@ export function TailoredResume({
   showLocations,
   profileGroupOrder,
   companySkills,
-  privacyConsent,
+  skillCategories,
+  footer,
   language,
   includeReferences,
   renderUnit,
@@ -38,8 +40,10 @@ export function TailoredResume({
   profileGroupOrder: boolean;
   /** The Skills per company switch: a promotion's skills once, after its last role. */
   companySkills: boolean;
-  /** Settings → "Privacy consent line", for this resume's language; null leaves it off. */
-  privacyConsent: string | null;
+  /** The Skill categories switch: the skills a line per category, each led by its label. */
+  skillCategories: boolean;
+  /** Settings → "Resume footer", for this resume's language; null leaves it off. */
+  footer: ResumeFooter | null;
   language: string;
   includeReferences: boolean;
   renderUnit?: UnitRenderer;
@@ -56,7 +60,8 @@ export function TailoredResume({
       showLocations={showLocations}
       profileGroupOrder={profileGroupOrder}
       companySkills={companySkills}
-      privacyConsent={privacyConsent}
+      skillCategories={skillCategories}
+      footer={footer}
       language={language}
       includeReferences={includeReferences}
       renderUnit={renderUnit}

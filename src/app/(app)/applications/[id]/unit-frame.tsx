@@ -97,7 +97,7 @@ export function UnitFrame({
         {!editing && children}
       </div>
       {editing && <UnitEditor unit={unit} skills={skills} saving={saving} onCancel={onCancel} onSave={onSave} />}
-      {flagged && <CheckThis facts={unit.unverified!} />}
+      {flagged && <CheckThis facts={unit.unverified!} onEdit={onEdit} />}
       {busy ? (
         <OnTop
           as="span"
@@ -408,7 +408,7 @@ function UnitEditor({
 }
 
 /** The fact guard's hint (E6-6): details the profile and the posting don't back. */
-function CheckThis({ facts }: { facts: string[] }) {
+function CheckThis({ facts, onEdit }: { facts: string[]; onEdit: () => void }) {
   const quoted = facts.map((fact) => `“${fact}”`).join(", ");
   return (
     <Popover.Root>
@@ -435,6 +435,9 @@ function CheckThis({ facts }: { facts: string[] }) {
             I couldn&apos;t find {quoted} in your profile or the posting. If {facts.length === 1 ? "it isn't" : "they aren't"}{" "}
             right, edit this part before you send it.
           </p>
+          <Button variant="secondary" size="sm" className="mt-1 self-start bg-input" onClick={onEdit}>
+            Edit this part
+          </Button>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

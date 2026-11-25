@@ -26,6 +26,7 @@ import {
   setInterviewDate,
   setProfileGroupOrder,
   setCompanySkills,
+  setSkillCategories,
   setShowPhoto,
   startRegenerating,
   startWritingEmail,
@@ -99,6 +100,17 @@ describe("setFollowThemeLayout (E8-2)", () => {
 
   it("says so when the application is gone", async () => {
     expect(await setFollowThemeLayout({ id: "gone", follow: true })).toEqual({ ok: false, error: "That application no longer exists." });
+  });
+});
+
+describe("setSkillCategories", () => {
+  it("saves the skill categories switch on the application", async () => {
+    expect(await setSkillCategories({ id: "app-1", split: true })).toEqual({ ok: true, data: null });
+    expect(await prisma().application.findUniqueOrThrow({ where: { id: "app-1" } })).toMatchObject({ skillCategories: true });
+  });
+
+  it("says so when the application is gone", async () => {
+    expect(await setSkillCategories({ id: "gone", split: true })).toEqual({ ok: false, error: "That application no longer exists." });
   });
 });
 

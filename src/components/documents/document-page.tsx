@@ -3,7 +3,7 @@ import { Fragment, type CSSProperties, type ReactNode } from "react";
 import { MarkerScope, MarkerStyle, type PaperSize } from "@/generated/prisma/enums";
 import { cn } from "@/lib/cn";
 import { hasRightToLeft, type TextDirection } from "@/lib/document-language";
-import { CONTACT_SEPARATOR } from "@/lib/resume-content";
+import { CONTACT_SEPARATOR, contactHref } from "@/lib/resume-content";
 import { PAPER_SIZES, SIDEBAR, type ResolvedTheme } from "@/lib/themes";
 
 import styles from "./document.module.css";
@@ -139,6 +139,26 @@ export function Contact({ children }: { children: string }) {
   return <bdi dir={hasRightToLeft(children) ? undefined : "ltr"}>{children}</bdi>;
 }
 
+/**
+ * A link that shows its short address ("github.com/jane") and opens the full
+ * one, in the PDF too: recruiters click on screen, while ATS parsers and
+ * printed copies still get the address as text. It keeps the colour around
+ * it, so a theme doesn't turn blue and underlined. Without an href it's just
+ * the text.
+ */
+export function LinkText({ text, href, className }: { text: string; href: string | null; className?: string }) {
+  if (!href) return className ? <span className={className}><Contact>{text}</Contact></span> : <Contact>{text}</Contact>;
+  return (
+    // A web address opens beside the resume; an email or a phone number hands over to the app for it.
+    <a href={href} {...(/^https?:/.test(href) && { target: "_blank", rel: "noreferrer" })} className={cn(styles.textLink, className)}>
+      <Contact>{text}</Contact>
+    </a>
+  );
+}
+
+/** A contact detail that opens what it is: an email, a phone number or a web address. */
+export const ContactItem = ({ item }: { item: string }) => <LinkText text={item} href={contactHref(item)} />;
+
 /** Contact details on one line, separated by "  ·  " or the theme's separator. */
 export function ContactLine({ items, separator = CONTACT_SEPARATOR }: { items: string[]; separator?: string }) {
   return (
@@ -146,7 +166,7 @@ export function ContactLine({ items, separator = CONTACT_SEPARATOR }: { items: s
       {items.map((item, index) => (
         <Fragment key={index}>
           {index > 0 && separator}
-          <Contact>{item}</Contact>
+          <ContactItem item={item} />
         </Fragment>
       ))}
     </p>

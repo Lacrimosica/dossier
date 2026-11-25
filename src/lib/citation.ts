@@ -190,8 +190,8 @@ export function publicationLink(link: string): string {
 }
 
 /** The link a resume can open: http(s) only, with "https://" added when it's missing. */
-export function publicationHref(link: string): string | null {
-  const value = publicationLink(link);
+export function webHref(link: string): string | null {
+  const value = link.trim();
   if (!value) return null;
   const withScheme = /^[a-z][a-z\d+.-]*:/i.test(value) ? value : `https://${value}`;
   try {
@@ -201,3 +201,6 @@ export function publicationHref(link: string): string | null {
     return null;
   }
 }
+
+/** What a publication's link opens: a bare DOI at doi.org, anything else as `webHref` takes it. */
+export const publicationHref = (link: string): string | null => webHref(publicationLink(link));

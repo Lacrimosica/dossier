@@ -54,6 +54,7 @@ import {
   setFollowThemeLayout,
   setProfileGroupOrder,
   setCompanySkills,
+  setSkillCategories,
   setShowLocations,
   setShowPhoto,
   startRegenerating,
@@ -84,6 +85,7 @@ import { aboutWords, type Tab } from "./tabs";
 import { GroupFrame, UnitFrame } from "./unit-frame";
 import { VersionHistory, type ViewedVersion } from "./version-history";
 import type { EmailView } from "@/lib/google/inbox-data";
+import type { ResumeFooter } from "@/lib/resume-footer";
 
 
 /** A unit on the page: its document and id, e.g. "RESUME summary". */
@@ -131,6 +133,8 @@ export type ApplicationViewProps = {
     /** The Group order switch: the profile's group order instead of tailoring's. */
     profileGroupOrder: boolean;
     companySkills: boolean;
+    /** The Skill categories switch: the skills a line per category. */
+    skillCategories: boolean;
     archived: boolean;
     /** A job agent draft not approved yet (#195): it isn't in Applications. */
     awaitingReview?: boolean;
@@ -169,8 +173,8 @@ export type ApplicationViewProps = {
   dateFormat: DateFormat;
   /** Settings → "Include references", when the posting asks for them (SET-9). */
   includeReferences: boolean;
-  /** Settings → "Privacy consent line", for the application's language; null leaves it off. */
-  privacyConsent: string | null;
+  /** Settings → "Resume footer", for the application's language; null leaves it off. */
+  footer: ResumeFooter | null;
   /** Settings → "Never invent experience": what the fact guard marked asks before it goes in the profile. */
   strict: boolean;
   /** Settings → "Base resume language", the profile's language (null for English): interests only go back in it. */
@@ -218,7 +222,7 @@ export function ApplicationView({
   paper,
   dateFormat,
   includeReferences,
-  privacyConsent,
+  footer,
   strict,
   resumeLanguage,
   letterDate,
@@ -240,6 +244,7 @@ export function ApplicationView({
   const [showLocations, showLocationsChoice] = useOptimistic(application.showLocations);
   const [profileGroupOrder, showProfileGroupOrder] = useOptimistic(application.profileGroupOrder);
   const [companySkills, showCompanySkills] = useOptimistic(application.companySkills);
+  const [skillCategories, showSkillCategories] = useOptimistic(application.skillCategories);
   // A theme just picked from the Theme menu, until the page has it (#226).
   const [themeChoice, showThemeChoice] = useOptimistic<ThemeData | null>(null);
   const resumeTheme = themeChoice ?? resume?.theme;
@@ -326,6 +331,12 @@ export function ApplicationView({
     startTransition(async () => {
       showCompanySkills(gather);
       toastResult(await setCompanySkills({ id: application.id, gather }));
+    });
+
+  const changeSkillCategories = (split: boolean) =>
+    startTransition(async () => {
+      showSkillCategories(split);
+      toastResult(await setSkillCategories({ id: application.id, split }));
     });
 
   const save = (kind: DocumentKind, unit: Unit, text: string, skills?: string[]) => {
@@ -876,6 +887,10 @@ export function ApplicationView({
                   {companyGroups(profile.experience).some((group) => group.length > 1) && (
                     <PreviewSwitch label="Skills per company" checked={companySkills} onCheckedChange={changeCompanySkills} />
                   )}
+                  {/* Only a resume with a skills section has categories to split it into. */}
+                  {resumeUnits.some((unit) => unit.id === "skills" && unit.text.trim()) && (
+                    <PreviewSwitch label="Skill categories" checked={skillCategories} onCheckedChange={changeSkillCategories} />
+                  )}
                   {historyButton(DocumentKind.RESUME)}
                 </span>
               }
@@ -889,9 +904,10 @@ export function ApplicationView({
                 showLocations={showLocations}
                 profileGroupOrder={profileGroupOrder}
                 companySkills={companySkills}
+                skillCategories={skillCategories}
                 language={application.language}
                 includeReferences={includeReferences}
-                privacyConsent={privacyConsent}
+                footer={footer}
                 renderUnit={viewed(DocumentKind.RESUME) ? plainUnit : unitsOf(DocumentKind.RESUME, resumeUnits)}
                 renderGroup={viewed(DocumentKind.RESUME) ? plainGroup : groupsOf(resumeUnits)}
               />

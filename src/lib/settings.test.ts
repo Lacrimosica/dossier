@@ -10,7 +10,10 @@ import {
   maxPages,
   pagesInWords,
   showsRoleLocations,
-  privacyConsentLine,
+  activeFooter,
+  footerFor,
+  footerVersions,
+  legacyFooter,
   settingsFromRows,
   settingValue,
   type SettingsData,
@@ -58,6 +61,8 @@ describe("stored settings", () => {
       roleLocations: "never",
       privacyConsent: "never",
       privacyConsentText: DEFAULT_PRIVACY_CONSENT_TEXT,
+      footers: null,
+      footerId: null,
       pageLimit: "2",
       nightlyBackup: true,
       jobRetentionHours: 24,
@@ -189,25 +194,50 @@ describe("page limits (SET-9)", () => {
   });
 });
 
-describe("the privacy consent line", () => {
+describe("the resume footer", () => {
   const text = DEFAULT_PRIVACY_CONSENT_TEXT;
+  const footer = (changes: Partial<ReturnType<typeof legacyFooter>> = {}) => ({ ...legacyFooter(text), ...changes });
+  const settings = (privacyConsent: "never" | "italian" | "always", footers = [footer()], footerId: string | null = null) => ({
+    privacyConsent,
+    privacyConsentText: text,
+    footers,
+    footerId,
+  });
 
   it("is off unless chosen", () => {
     expect(settingsFromRows([]).privacyConsent).toBe("never");
-    expect(privacyConsentLine(settingsFromRows([]), "Italian")).toBeNull();
+    expect(footerFor(settingsFromRows([]), "Italian")).toBeNull();
+  });
+
+  it("starts with the consent line's wording as its only version, so settings from before versions keep working", () => {
+    const stored = settingsFromRows([{ key: "privacyConsentText", value: "Autorizzo." }]);
+    expect(footerVersions(stored)).toEqual([legacyFooter("Autorizzo.")]);
+    expect(activeFooter(stored).text).toBe("Autorizzo.");
+  });
+
+  it("reads saved versions, and the chosen one, falling back to the first when it was deleted", () => {
+    const short = footer({ id: "a", name: "Short" });
+    const waiver = footer({ id: "b", name: "Waiver", signature: true });
+    const stored = settingsFromRows([
+      { key: "footers", value: JSON.stringify([short, waiver]) },
+      { key: "footerId", value: "b" },
+    ]);
+    expect(footerVersions(stored)).toEqual([short, waiver]);
+    expect(activeFooter(stored)).toEqual(waiver);
+    expect(activeFooter({ ...stored, footerId: "gone" })).toEqual(short);
   });
 
   it("goes on resumes in Italian only, when asked", () => {
-    const settings = { privacyConsent: "italian" as const, privacyConsentText: text };
-    expect(privacyConsentLine(settings, "Italian")).toBe(text);
-    expect(privacyConsentLine(settings, "italian ")).toBe(text);
-    expect(privacyConsentLine(settings, "English")).toBeNull();
-    expect(privacyConsentLine(settings, null)).toBeNull();
+    expect(footerFor(settings("italian"), "Italian")?.text).toBe(text);
+    expect(footerFor(settings("italian"), "italian ")?.text).toBe(text);
+    expect(footerFor(settings("italian"), "English")).toBeNull();
+    expect(footerFor(settings("italian"), null)).toBeNull();
   });
 
-  it("goes on every resume, when asked, unless its wording is empty", () => {
-    expect(privacyConsentLine({ privacyConsent: "always", privacyConsentText: text }, null)).toBe(text);
-    expect(privacyConsentLine({ privacyConsent: "always", privacyConsentText: "  " }, "Italian")).toBeNull();
+  it("goes on every resume, when asked, unless it has nothing to print", () => {
+    expect(footerFor(settings("always"), null)?.text).toBe(text);
+    expect(footerFor(settings("always", [footer({ text: "  " })]), "Italian")).toBeNull();
+    expect(footerFor(settings("always", [footer({ text: "", signature: true })]), null)?.signature).toBe(true);
   });
 });
 

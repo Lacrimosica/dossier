@@ -102,6 +102,18 @@ export const setCompanySkills = action(z.object({ id: z.string().min(1), gather:
 });
 
 /**
+ * The Resume tab's Skill categories switch: the skills section a line per
+ * category, each led by its label ("Backend: TypeScript, NestJS"), for when
+ * the person or the Refine chat sorted the skills into categories.
+ */
+export const setSkillCategories = action(z.object({ id: z.string().min(1), split: z.boolean() }), async ({ id, split }) => {
+  const { count } = await prisma.application.updateMany({ where: { id }, data: { skillCategories: split } });
+  if (count === 0) throw new ActionError(GONE);
+  refresh(id);
+  return null;
+});
+
+/**
  * The Theme menu on the Resume and Cover letter tabs (#226, public issue 10):
  * gives the application's resume and cover letter another theme, together.
  * Only their look changes, so nothing is written again.

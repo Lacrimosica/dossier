@@ -20,19 +20,48 @@ describe("ResumeDocument", () => {
     expect(container.firstChild).toMatchSnapshot();
   });
 
-  it("ends with the privacy consent line when there is one, after both columns", () => {
+  it("ends with the footer when there is one, after both columns", () => {
     const line = "Autorizzo il trattamento dei dati personali contenuti nel mio curriculum vitae.";
-    const { container } = render(<ResumeDocument theme={theme("modern")} profile={profile} paper="A4" today={today} privacyConsent={line} />);
+    const { container } = render(
+      <ResumeDocument theme={theme("modern")} profile={profile} paper="A4" today={today} footer={{ text: line, placeDate: null, signature: null, name: null }} />,
+    );
     const paragraph = screen.getByText(line);
     expect([...container.querySelectorAll("p")].at(-1)).toBe(paragraph);
     expect(paragraph.closest("[class*=column]")).toBeNull();
+    expect(screen.queryByAltText("Signature")).not.toBeInTheDocument();
+  });
+
+  it("signs the footer with the place and date beside the signature", () => {
+    const signature = "data:image/png;base64,iVBORw0KGgo=";
+    render(
+      <ResumeDocument
+        theme={theme("editorial")}
+        profile={profile}
+        paper="A4"
+        today={today}
+        footer={{ text: "Autorizzo.", placeDate: "Torino, 13 novembre 2026", signature, name: "Jane Doe" }}
+      />,
+    );
+    const place = screen.getByText("Torino, 13 novembre 2026");
+    expect(screen.getByText("Autorizzo.").compareDocumentPosition(place) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(place.parentElement).toContainElement(screen.getByAltText("Signature"));
+    expect(screen.getByAltText("Signature")).toHaveAttribute("src", signature);
+    // The name is printed under the signature.
+    const name = screen.getAllByText("Jane Doe").at(-1)!;
+    expect(screen.getByAltText("Signature").compareDocumentPosition(name) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(name.parentElement).toContainElement(screen.getByAltText("Signature"));
   });
 
   it("puts contact details in the header of single-column layouts", () => {
     render(<ResumeDocument theme={theme("editorial")} profile={profile} paper="A4" today={today} />);
-    expect(screen.getByText("jane.doe@example.com").parentElement?.textContent).toBe(
+    expect(screen.getByText("jane.doe@example.com").closest("p")?.textContent).toBe(
       "jane.doe@example.com  ·  +31 6 1234 5678  ·  Rotterdam, Netherlands  ·  example.com  ·  linkedin.com/in/janedoe-example",
     );
+    // Each shows its short address and opens the full one; the place opens nothing.
+    expect(screen.getByRole("link", { name: "jane.doe@example.com" })).toHaveAttribute("href", "mailto:jane.doe@example.com");
+    expect(screen.getByRole("link", { name: "+31 6 1234 5678" })).toHaveAttribute("href", "tel:+31612345678");
+    expect(screen.getByRole("link", { name: "linkedin.com/in/janedoe-example" })).toHaveAttribute("href", "https://linkedin.com/in/janedoe-example");
+    expect(screen.queryByRole("link", { name: "Rotterdam, Netherlands" })).toBeNull();
     expect(sectionTitles()).toEqual(["Profile", "Experience", "Projects", "Education", "Courses & certificates", "Publications", "Skills", "Languages", "Interests"]);
   });
 
@@ -41,6 +70,7 @@ describe("ResumeDocument", () => {
     expect(sectionTitles()).toEqual(["Contact", "Skills", "Languages", "Interests", "Profile", "Experience", "Projects", "Education", "Courses & certificates", "Publications"]);
     const contact = screen.getByRole("heading", { name: "Contact" }).parentElement!;
     expect(within(contact).getAllByRole("listitem").map((item) => item.textContent)).toContain("example.com");
+    expect(within(contact).getByRole("link", { name: "example.com" })).toHaveAttribute("href", "https://example.com/");
   });
 
   it("renders a sidebar theme in a single column when asked", () => {
@@ -146,7 +176,7 @@ describe("ResumeDocument", () => {
     const head = screen.getByText(northwind.company).parentElement!;
     expect([...head.children].map((cell) => cell.textContent)).toEqual([northwind.company, "Mar 2021 – Present", northwind.role, northwind.location]);
     expect(head.children[2].className).toMatch(/entrySubtitle/);
-    expect(screen.getByText("jane.doe@example.com").parentElement?.textContent).toMatch(/^jane\.doe@example\.com \| \+31/);
+    expect(screen.getByText("jane.doe@example.com").closest("p")?.textContent).toMatch(/^jane\.doe@example\.com \| \+31/);
     const page = screen.getByRole("article", { name: "Resume" });
     expect(page.querySelector('[data-unit="headline"]')).toBeNull();
     expect(page.className).toMatch(/boldHeader/);
@@ -192,6 +222,16 @@ describe("ResumeDocument", () => {
     // After both roles, not inside either.
     expect(lines[0].closest("[data-unit]")).toBeNull();
     expect(group.lastElementChild).toBe(lines[0]);
+  });
+
+  it("prints the skills a line per category, label first, with the skill categories switch", () => {
+    const units = [{ id: "skills", label: "Skills", text: "Design: Figma, Sketch. Research: Interviews\nGit" }];
+    const { container, rerender } = render(<ResumeDocument theme={theme("editorial")} profile={profile} paper="A4" today={today} units={units} />);
+    const lines = () => [...container.querySelectorAll('[data-unit="skills"] p')].map((line) => line.textContent);
+    expect(lines()).toEqual(["Design: Figma, Sketch. Research: Interviews\nGit"]);
+    rerender(<ResumeDocument theme={theme("editorial")} profile={profile} paper="A4" today={today} units={units} skillCategories />);
+    expect(lines()).toEqual(["Design: Figma, Sketch", "Research: Interviews", "Git"]);
+    expect(screen.getByText("Design:", { exact: false, selector: "span" })).toBeInTheDocument();
   });
 
   describe("a role without a title or place (.scratch/optional-role-fields)", () => {
@@ -398,6 +438,7 @@ describe("ResumeDocument", () => {
     const project = screen.getByText("Tidewater design tokens").closest("[data-unit]")!;
     expect(project).toHaveAttribute("data-unit", "project:p1");
     expect(project).toHaveTextContent("Tidewater design tokens, github.com/janedoe/tidewater");
+    expect(within(project as HTMLElement).getByRole("link", { name: "github.com/janedoe/tidewater" })).toHaveAttribute("href", "https://github.com/janedoe/tidewater");
     expect(project).toHaveTextContent("Jan 2023 – Present");
     expect(project).toHaveTextContent("Built an open-source Figma plugin that turns design tokens into CSS variables");
     expect(project).toHaveTextContent("Skills · Design systems, Figma, HTML & CSS");

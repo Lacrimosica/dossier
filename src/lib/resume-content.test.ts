@@ -4,7 +4,7 @@ import { documentLabels } from "@/lib/document-labels";
 import { demoProfile, demoResumeUnits } from "@/lib/demo-profile";
 import type { ProfileData } from "@/lib/profile";
 
-import { contactItems, displayLink, resumeContent } from "./resume-content";
+import { contactHref, contactItems, displayLink, resumeContent, skillCategoryLines } from "./resume-content";
 
 const today = new Date(2026, 8, 28);
 
@@ -32,12 +32,35 @@ describe("contactItems", () => {
     expect(contactItems({ ...basics, birthOnResumes: "date", dob: "" }, today)).toHaveLength(5);
   });
 
+  it("shows a pasted web address short", () => {
+    const pasted = { ...basics, website: "https://www.example.com/", linkedin: "https://www.linkedin.com/in/janedoe-example/" };
+    expect(contactItems(pasted, today).slice(3)).toEqual(["example.com", "linkedin.com/in/janedoe-example"]);
+  });
+
   it("skips what's empty", () => {
     expect(contactItems({ ...basics, phone: " ", city: "", website: "" }, today)).toEqual([
       "jane.doe@example.com",
       "Netherlands",
       "linkedin.com/in/janedoe-example",
     ]);
+  });
+});
+
+describe("contactHref", () => {
+  it("writes to an email, calls a phone number and opens a web address", () => {
+    expect(contactHref("jane.doe@example.com")).toBe("mailto:jane.doe@example.com");
+    expect(contactHref("+31 6 1234 5678")).toBe("tel:+31612345678");
+    expect(contactHref("(030) 123-4567")).toBe("tel:0301234567");
+    expect(contactHref("linkedin.com/in/janedoe-example")).toBe("https://linkedin.com/in/janedoe-example");
+    expect(contactHref("https://example.com/work?x=1")).toBe("https://example.com/work?x=1");
+  });
+
+  it("opens nothing for a place, an age, a birth date or a script", () => {
+    expect(contactHref("Rotterdam, Netherlands")).toBeNull();
+    expect(contactHref("Netherlands")).toBeNull();
+    expect(contactHref("Age 34")).toBeNull();
+    expect(contactHref("Geboren am 18. April 1992")).toBeNull();
+    expect(contactHref("javascript:alert(1)")).toBeNull();
   });
 });
 
@@ -103,6 +126,7 @@ describe("resumeContent", () => {
       courses: [],
       publications: [],
       skills: "",
+      skillLines: null,
       languages: "",
       interests: "",
       references: [],
@@ -167,6 +191,7 @@ describe("resumeContent", () => {
         id: "p1",
         name: "Tidewater design tokens",
         link: "github.com/janedoe/tidewater",
+        href: "https://github.com/janedoe/tidewater",
         dates: "Jan 2023 – Present",
         bullets: profile.projects[0].bullets.split("\n"),
         skills: ["Design systems", "Figma", "HTML & CSS"],
@@ -210,9 +235,10 @@ describe("resumeContent", () => {
         dates: "Mar 2023 – May 2023",
         duration: "6 weekend sessions",
         link: "example.com/certificates/jane-doe-a11y",
+        href: "https://example.com/certificates/jane-doe-a11y",
         notes: "WCAG 2.2 audits of real product flows",
       },
-      { id: "c2", name: "UX Writing Workshop", provider: "Content Design London", dates: "Oct 2021", duration: "2 days", link: "", notes: "" },
+      { id: "c2", name: "UX Writing Workshop", provider: "Content Design London", dates: "Oct 2021", duration: "2 days", link: "", href: null, notes: "" },
     ]);
     const hidden = { ...profile, courses: [{ ...profile.courses[0], onResumes: false }, { ...profile.courses[1], name: " " }] };
     expect(resumeContent(hidden).courses).toEqual([]);
@@ -437,5 +463,42 @@ describe("resumeContent", () => {
       // The tailored text stays.
       expect(content.experience[0].companies[0].roles[0].bullets).toEqual(["Ran research"]);
     });
+  });
+});
+
+describe("skillCategoryLines", () => {
+  it("puts each category on its own line, led by its label", () => {
+    expect(skillCategoryLines("Backend: TypeScript, NestJS\nFrontend: React · CSS")).toEqual([
+      { label: "Backend", skills: "TypeScript, NestJS" },
+      { label: "Frontend", skills: "React · CSS" },
+    ]);
+  });
+
+  it("splits categories run on in one line", () => {
+    expect(skillCategoryLines("Backend: TypeScript, NestJS. Sala e banco: Servizio ai tavoli; Tools: Figma.")).toEqual([
+      { label: "Backend", skills: "TypeScript, NestJS" },
+      { label: "Sala e banco", skills: "Servizio ai tavoli" },
+      { label: "Tools", skills: "Figma" },
+    ]);
+  });
+
+  it("keeps skills outside any category as a line without a label, and drops bullets", () => {
+    expect(skillCategoryLines("- Design: Figma, Sketch\n\n• Git · Docker")).toEqual([
+      { label: "Design", skills: "Figma, Sketch" },
+      { label: "", skills: "Git · Docker" },
+    ]);
+  });
+
+  it("leaves a plain list as it is", () => {
+    expect(skillCategoryLines("Figma · Node.js · User research")).toEqual([{ label: "", skills: "Figma · Node.js · User research" }]);
+  });
+
+  it("is only used with the Skill categories switch on", () => {
+    const units = [{ id: "skills", label: "Skills", text: "Design: Figma\nResearch: Interviews" }];
+    expect(resumeContent(demoProfile(), { units }).skillLines).toBeNull();
+    expect(resumeContent(demoProfile(), { units, skillCategories: true }).skillLines).toEqual([
+      { label: "Design", skills: "Figma" },
+      { label: "Research", skills: "Interviews" },
+    ]);
   });
 });

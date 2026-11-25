@@ -18,6 +18,7 @@ import { saveFile } from "@/lib/save-file";
 import { pagesInWords } from "@/lib/settings";
 import { parseThemeFile, themeFile, themeFileName } from "@/lib/theme-file";
 import { PAPER_SIZES, type ThemeData } from "@/lib/themes";
+import type { ResumeFooter } from "@/lib/resume-footer";
 
 import { deleteTheme, duplicateTheme, importTheme, saveTheme, setBaseTheme } from "./actions";
 import { draftFrom, ThemeBuilder, type ThemeDraft } from "./theme-builder";
@@ -37,8 +38,8 @@ export type ResumeWorkspaceProps = {
   maxPages: number | null;
   /** Settings → "Base resume language", for its headings and dates; null for English. */
   language: string | null;
-  /** Settings → "Privacy consent line", for the base resume's language; null leaves it off. */
-  privacyConsent: string | null;
+  /** Settings → "Resume footer", for the base resume's language; null leaves it off. */
+  footer: ResumeFooter | null;
 };
 
 type Panel = "themes" | "customize";
@@ -49,7 +50,7 @@ type Panel = "themes" | "customize";
  * shows it right away and saves it in the background; while you customise
  * one, the preview shows the draft.
  */
-export function ResumeWorkspace({ profile, themes: initialThemes, usage, baseThemeId, paper, includeReferences, showLocations, maxPages, language, privacyConsent }: ResumeWorkspaceProps) {
+export function ResumeWorkspace({ profile, themes: initialThemes, usage, baseThemeId, paper, includeReferences, showLocations, maxPages, language, footer }: ResumeWorkspaceProps) {
   const [themes, setThemes] = useState(initialThemes);
   const [baseId, setBaseId] = useState(baseThemeId);
   const [panel, setPanel] = useState<Panel>("themes");
@@ -204,7 +205,7 @@ export function ResumeWorkspace({ profile, themes: initialThemes, usage, baseThe
             )
           }
         >
-          <ResumeDocument theme={theme} profile={profile} paper={paper} includeReferences={includeReferences} showLocations={showLocations} language={language} privacyConsent={privacyConsent} />
+          <ResumeDocument theme={theme} profile={profile} paper={paper} includeReferences={includeReferences} showLocations={showLocations} language={language} footer={footer} />
         </DocumentPreview>
         {/* relative: the radio groups' hidden form inputs are absolutely
             positioned; without it they hang off main, below the panel's

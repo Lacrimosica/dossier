@@ -25,10 +25,11 @@ const initial: DocumentSettings = {
   pageLimit: "1",
   roleLocations: "never",
   privacyConsent: "never",
-  privacyConsentText: "Autorizzo il trattamento dei dati personali.",
+  footers: [{ id: "consent", name: "Privacy consent", text: "Autorizzo il trattamento dei dati personali.", placeDate: false, place: "", signature: false }],
+  footerId: "consent",
 };
 const preview = { name: "Jane Doe", company: "Ledgerly", role: "Senior Product Designer" };
-const open = () => render(<DocumentsSection initial={initial} preview={preview} />);
+const open = () => render(<DocumentsSection initial={initial} preview={preview} signature={null} city="Torino" />);
 
 beforeEach(() => {
   vi.mocked(updateSettings).mockClear();
@@ -93,10 +94,10 @@ describe("Documents settings (E10-3)", () => {
     expect(updateSettings).toHaveBeenLastCalledWith({ roleLocations: "posting" });
   });
 
-  it("leaves the privacy consent line off until chosen, then shows its wording", async () => {
+  it("leaves the resume footer off until chosen, then shows its wording", async () => {
     const user = userEvent.setup();
     open();
-    const select = screen.getByLabelText("Privacy consent line") as HTMLSelectElement;
+    const select = screen.getByLabelText("Resume footer") as HTMLSelectElement;
     expect([...select.options].map((option) => option.text)).toEqual(["Never", "On resumes in Italian", "On every resume"]);
     expect(screen.queryByLabelText("Wording")).not.toBeInTheDocument();
     await user.selectOptions(select, "On resumes in Italian");
@@ -106,7 +107,36 @@ describe("Documents settings (E10-3)", () => {
     await user.clear(wording);
     await user.type(wording, "Testo del bando");
     await user.tab();
-    expect(updateSettings).toHaveBeenLastCalledWith({ privacyConsentText: "Testo del bando" });
+    expect(updateSettings).toHaveBeenLastCalledWith({ footers: [{ ...initial.footers[0], text: "Testo del bando" }] });
+  });
+
+  it("keeps footer versions to switch between, each a copy of the one in use to start with", async () => {
+    const user = userEvent.setup();
+    render(<DocumentsSection initial={{ ...initial, privacyConsent: "always" }} preview={preview} signature={null} city="Torino" />);
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Add version" }));
+    const { footers, footerId } = vi.mocked(updateSettings).mock.lastCall![0];
+    expect(footers).toHaveLength(2);
+    expect(footers![1]).toMatchObject({ name: "Privacy consent (copy)", text: initial.footers[0].text, id: footerId });
+    const inUse = screen.getByLabelText("Footer in use") as HTMLSelectElement;
+    expect(inUse.selectedOptions[0].text).toBe("Privacy consent (copy)");
+
+    await user.selectOptions(inUse, "Privacy consent");
+    expect(updateSettings).toHaveBeenLastCalledWith({ footerId: "consent" });
+    await user.click(screen.getByRole("button", { name: "Delete" }));
+    expect(updateSettings).toHaveBeenLastCalledWith({ footers: [footers![1]], footerId });
+  });
+
+  it("adds the place, defaulting to the profile's city, and the signature to a footer", async () => {
+    const user = userEvent.setup();
+    render(<DocumentsSection initial={{ ...initial, privacyConsent: "always" }} preview={preview} signature={null} city="Torino" />);
+    expect(screen.queryByLabelText("Place")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("switch", { name: "Place and date" }));
+    expect(screen.getByLabelText("Place")).toHaveAttribute("placeholder", "Torino");
+    await user.click(screen.getByRole("switch", { name: "Signature" }));
+    expect(screen.getByRole("button", { name: "Draw signature" })).toBeInTheDocument();
+    await user.tab();
+    expect(updateSettings).toHaveBeenLastCalledWith({ footers: [{ ...initial.footers[0], placeDate: true, signature: true }] });
   });
 
   it("picks the base resume's language from the built-in ones, English by default", async () => {
