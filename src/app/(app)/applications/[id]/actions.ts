@@ -78,6 +78,14 @@ export const setShowLocations = action(z.object({ id: z.string().min(1), show: z
   return null;
 });
 
+/** The Resume tab's Footer switch: print the privacy clause, place, date and signature on this resume, whatever the setting says. */
+export const setShowFooter = action(z.object({ id: z.string().min(1), show: z.boolean() }), async ({ id, show }) => {
+  const { count } = await prisma.application.updateMany({ where: { id }, data: { showFooter: show } });
+  if (count === 0) throw new ActionError(GONE);
+  refresh(id);
+  return null;
+});
+
 /**
  * The Resume tab's Group order switch: the experience groups in the profile's
  * order on this resume, rather than the order tailoring chose for the posting.

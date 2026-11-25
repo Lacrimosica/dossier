@@ -117,6 +117,7 @@ const props: ApplicationViewProps = {
     followThemeLayout: false,
     showPhoto: null,
     showLocations: false,
+    showFooter: false,
     profileGroupOrder: false,
     companySkills: false,
     skillCategories: false,

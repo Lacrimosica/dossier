@@ -141,14 +141,17 @@ export function activeFooter(settings: FooterSettings & { footerId: string | nul
 /**
  * The footer version for a resume in `language` (a name; null is English),
  * or null when "Resume footer" leaves it off for that language, or the
- * version has nothing to print.
+ * version has nothing to print. `choice` is an application's Footer switch,
+ * which wins over the setting either way; null follows it.
  */
 export function footerFor(
   settings: FooterSettings & { footerId: string | null; privacyConsent: PrivacyConsent },
   language: string | null,
+  choice: boolean | null = null,
 ): FooterVersion | null {
-  if (settings.privacyConsent === "never") return null;
-  if (settings.privacyConsent === "italian" && knownLanguage(language)?.tag !== "it") return null;
+  if (choice === false) return null;
+  if (choice === null && settings.privacyConsent === "never") return null;
+  if (choice === null && settings.privacyConsent === "italian" && knownLanguage(language)?.tag !== "it") return null;
   const version = activeFooter(settings);
   return version.text.trim() || version.placeDate || version.signature ? version : null;
 }

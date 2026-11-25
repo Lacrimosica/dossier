@@ -239,6 +239,13 @@ describe("the resume footer", () => {
     expect(footerFor(settings("always", [footer({ text: "  " })]), "Italian")).toBeNull();
     expect(footerFor(settings("always", [footer({ text: "", signature: true })]), null)?.signature).toBe(true);
   });
+
+  it("follows an application's Footer switch over the setting, either way", () => {
+    expect(footerFor(settings("never"), "English", true)?.text).toBe(text);
+    expect(footerFor(settings("italian"), "English", true)?.text).toBe(text);
+    expect(footerFor(settings("always"), "Italian", false)).toBeNull();
+    expect(footerFor(settings("never", [footer({ text: "  " })]), null, true)).toBeNull();
+  });
 });
 
 describe("work locations on resumes", () => {

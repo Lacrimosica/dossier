@@ -283,6 +283,8 @@ const application = z.object({
   showPhoto: z.boolean().nullable().optional(),
   /** Absent in older files, which follow the setting. */
   showLocations: z.boolean().nullable().optional(),
+  /** Absent in older files, which follow Settings → "Resume footer". */
+  showFooter: z.boolean().nullable().optional(),
   /** Absent in older files, which follow tailoring's group order. */
   profileGroupOrder: z.boolean().optional(),
   /** Absent in older files, which keep each role's skills under it. */

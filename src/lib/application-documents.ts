@@ -70,6 +70,14 @@ export async function loadDocuments(id: string) {
   const extracted = readJson(extractedSchema, application.extracted);
   // Dated the day it was sent; until then, today. The letter and the resume's footer share it.
   const sentDay = calendarDay(application.sentAt ?? undefined);
+  const footerWhenOn = resumeFooter(footerFor(settings, application.language, true), {
+    language: application.language,
+    date: sentDay,
+    dateFormat: settings.dateFormat,
+    city: profile.basics.city,
+    name: profile.basics.name,
+    signature,
+  });
   return {
     application,
     profile,
@@ -83,15 +91,10 @@ export async function loadDocuments(id: string) {
     includeReferences: settings.includeRefs && extracted?.asksForReferences === true,
     /** The Locations switch, or what tailoring decided, or Settings → "Locations on resumes". */
     showLocations: showsRoleLocations(settings.roleLocations, application.showLocations),
-    /** Settings → "Resume footer", when it applies to the application's language. */
-    footer: resumeFooter(footerFor(settings, application.language), {
-      language: application.language,
-      date: sentDay,
-      dateFormat: settings.dateFormat,
-      city: profile.basics.city,
-      name: profile.basics.name,
-      signature,
-    }),
+    /** The footer the resume prints: the Footer switch, or else Settings → "Resume footer" for the application's language. */
+    footer: footerFor(settings, application.language, application.showFooter) ? footerWhenOn : null,
+    /** The footer it would print with the Footer switch on, or null when the version in use has nothing to print. */
+    footerWhenOn,
     letterDate: sentDay,
   };
 }

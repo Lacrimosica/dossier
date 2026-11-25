@@ -27,6 +27,7 @@ import {
   setProfileGroupOrder,
   setCompanySkills,
   setSkillCategories,
+  setShowFooter,
   setShowPhoto,
   startRegenerating,
   startWritingEmail,
@@ -182,6 +183,21 @@ describe("setShowPhoto (#224)", () => {
 
   it("says so when the application is gone", async () => {
     expect(await setShowPhoto({ id: "gone", show: true })).toEqual({ ok: false, error: "That application no longer exists." });
+  });
+});
+
+describe("setShowFooter", () => {
+  it("saves the footer switch on the application, which follows the setting until then", async () => {
+    const showFooter = async () => (await prisma().application.findUniqueOrThrow({ where: { id: "app-1" } })).showFooter;
+    expect(await showFooter()).toBeNull();
+    expect(await setShowFooter({ id: "app-1", show: true })).toEqual({ ok: true, data: null });
+    expect(await showFooter()).toBe(true);
+    await setShowFooter({ id: "app-1", show: false });
+    expect(await showFooter()).toBe(false);
+  });
+
+  it("says so when the application is gone", async () => {
+    expect(await setShowFooter({ id: "gone", show: true })).toEqual({ ok: false, error: "That application no longer exists." });
   });
 });
 

@@ -56,6 +56,7 @@ import {
   setCompanySkills,
   setSkillCategories,
   setShowLocations,
+  setShowFooter,
   setShowPhoto,
   startRegenerating,
   startWritingEmail,
@@ -130,6 +131,8 @@ export type ApplicationViewProps = {
     showPhoto: boolean | null;
     /** Whether the resume shows each role's location: the Locations switch, what tailoring decided, or the setting. */
     showLocations: boolean;
+    /** Whether the resume prints its footer: the Footer switch, or else Settings → "Resume footer". */
+    showFooter: boolean;
     /** The Group order switch: the profile's group order instead of tailoring's. */
     profileGroupOrder: boolean;
     companySkills: boolean;
@@ -173,7 +176,7 @@ export type ApplicationViewProps = {
   dateFormat: DateFormat;
   /** Settings → "Include references", when the posting asks for them (SET-9). */
   includeReferences: boolean;
-  /** Settings → "Resume footer", for the application's language; null leaves it off. */
+  /** The footer the resume prints with the Footer switch on; null when there's nothing to print, which hides the switch. */
   footer: ResumeFooter | null;
   /** Settings → "Never invent experience": what the fact guard marked asks before it goes in the profile. */
   strict: boolean;
@@ -242,6 +245,7 @@ export function ApplicationView({
   const [photoChoice, showPhotoChoice] = useOptimistic(application.showPhoto);
   const showPhoto = photoChoice ?? profile.photo?.onResumes ?? false;
   const [showLocations, showLocationsChoice] = useOptimistic(application.showLocations);
+  const [showFooter, showFooterChoice] = useOptimistic(application.showFooter);
   const [profileGroupOrder, showProfileGroupOrder] = useOptimistic(application.profileGroupOrder);
   const [companySkills, showCompanySkills] = useOptimistic(application.companySkills);
   const [skillCategories, showSkillCategories] = useOptimistic(application.skillCategories);
@@ -319,6 +323,12 @@ export function ApplicationView({
     startTransition(async () => {
       showLocationsChoice(show);
       toastResult(await setShowLocations({ id: application.id, show }));
+    });
+
+  const changeFooter = (show: boolean) =>
+    startTransition(async () => {
+      showFooterChoice(show);
+      toastResult(await setShowFooter({ id: application.id, show }));
     });
 
   const changeGroupOrder = (follow: boolean) =>
@@ -879,6 +889,8 @@ export function ApplicationView({
                   {[...profile.experience, ...profile.education].some((entry) => entry.location.trim()) && (
                     <PreviewSwitch label="Locations" checked={showLocations} onCheckedChange={changeLocations} />
                   )}
+                  {/* The privacy clause and signature from Settings → "Resume footer", on or off for this resume. */}
+                  {footer && <PreviewSwitch label="Footer" checked={showFooter} onCheckedChange={changeFooter} />}
                   {/* Without groups, there's one heading and no order to choose. */}
                   {profile.experienceGroups.length > 0 && (
                     <PreviewSwitch label="Profile's group order" checked={profileGroupOrder} onCheckedChange={changeGroupOrder} />
@@ -907,7 +919,7 @@ export function ApplicationView({
                 skillCategories={skillCategories}
                 language={application.language}
                 includeReferences={includeReferences}
-                footer={footer}
+                footer={showFooter ? footer : null}
                 renderUnit={viewed(DocumentKind.RESUME) ? plainUnit : unitsOf(DocumentKind.RESUME, resumeUnits)}
                 renderGroup={viewed(DocumentKind.RESUME) ? plainGroup : groupsOf(resumeUnits)}
               />

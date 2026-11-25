@@ -45,7 +45,7 @@ export async function generateMetadata({ params }: PageProps<"/applications/[id]
 export default async function ApplicationPage({ params, searchParams }: PageProps<"/applications/[id]">) {
   const [{ id }, { tab }] = await Promise.all([params, searchParams]);
   await pullCalendar(id);
-  const [{ application, profile, settings, extracted, resume, letter, email, includeReferences, showLocations, footer, letterDate }, aiReady, unitJobs, refineJobs, emailJobs, letterJobs, timeZone, google, emails, themes] =
+  const [{ application, profile, settings, extracted, resume, letter, email, includeReferences, showLocations, footer, footerWhenOn, letterDate }, aiReady, unitJobs, refineJobs, emailJobs, letterJobs, timeZone, google, emails, themes] =
     await Promise.all([
       loadDocuments(id),
       isAiConfigured(),
@@ -97,6 +97,7 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
         followThemeLayout,
         showPhoto,
         showLocations,
+        showFooter: footer !== null,
         profileGroupOrder,
         companySkills,
         skillCategories,
@@ -143,7 +144,7 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
       paper={settings.paper}
       dateFormat={settings.dateFormat}
       includeReferences={includeReferences}
-      footer={footer}
+      footer={footerWhenOn}
       strict={settings.strict}
       resumeLanguage={settings.resumeLanguage}
       letterDate={letterDate}
