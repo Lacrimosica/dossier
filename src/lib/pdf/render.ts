@@ -40,8 +40,15 @@ function browser(): Promise<Browser> {
   if (!pool.browser) {
     const launching = chromium
       .launch({
-        // Docker gives /dev/shm only 64 MB.
-        args: ["--disable-dev-shm-usage"],
+        args: [
+          // Docker gives /dev/shm only 64 MB.
+          "--disable-dev-shm-usage",
+          // Linux Chromium hints fonts by default, which rounds every glyph's
+          // width to whole pixels. Text then sets a little wider than in the
+          // preview (unhinted on macOS and Windows), so lines wrap sooner and
+          // a resume that fills two pages on screen printed on three.
+          "--font-render-hinting=none",
+        ],
       })
       .then((launched) => {
         // A crashed or closed browser is replaced on the next render.
