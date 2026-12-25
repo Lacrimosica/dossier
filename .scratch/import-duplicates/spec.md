@@ -1,6 +1,6 @@
 # One resume can add the same entry twice
 
-Status: ready-for-agent
+Status: done
 
 ## Problem
 

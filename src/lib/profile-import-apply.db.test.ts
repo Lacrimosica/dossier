@@ -173,4 +173,63 @@ describe("applyImportedProfile (E4-10)", () => {
     expect((await prisma().course.findMany()).map((entry) => entry.name).sort()).toEqual(["Data bootcamp", "ux writing workshop"]);
     expect((await prisma().setting.findUnique({ where: { key: "courseOrder" } }))?.value).toBe("date");
   });
+
+  it.each(["merge", "replace"] as const)("adds an entry the file has twice once, with the later copy merged in (%s, .scratch/import-duplicates)", async (mode) => {
+    await existingProfile();
+    const [role] = imported.experience;
+    const [, project] = imported.projects;
+    const [degree] = imported.education;
+    const [, course] = imported.courses;
+    const [, publication] = imported.publications;
+    const [reference] = imported.references;
+    const twice: ImportedProfile = {
+      ...imported,
+      experience: [
+        { ...role, location: "Utrecht", bullets: "", skills: ["User research"] },
+        { ...role, ...noDates, role: "DESIGN LEAD", company: "acme payments", bullets: "Led the payout redesign", skills: ["User research", "figma"] },
+        // A third copy repeats a skill only the second one brought.
+        { ...role, ...noDates, bullets: "", skills: ["figma"] },
+      ],
+      projects: [
+        { ...project, link: "github.com/john/tokens", bullets: "", skills: ["figma"] },
+        { ...project, ...noDates, name: "design tokens cli", bullets: "Built a CLI", skills: ["figma", "User research"] },
+        { ...project, ...noDates, bullets: "", skills: ["User research"] },
+      ],
+      education: [degree, { ...degree, ...noDates, degree: "MSc interaction design", location: "", notes: "Cum laude" }],
+      courses: [course, { ...course, name: "data bootcamp", startYear: null, startMonth: null, endYear: null, endMonth: null, notes: "Final project on churn" }],
+      publications: [publication, { ...publication, link: "https://doi.org/10.5555/2" }],
+      references: [
+        { ...reference, name: "Max Roe" },
+        { ...reference, name: "max roe", relation: "", email: "", phone: "+31 6 12345678" },
+      ],
+    };
+    await applyImportedProfile(prisma(), twice, mode);
+
+    const skills = { include: { skill: true } } as const;
+    const roles = await prisma().experience.findMany({ where: { company: { equals: role.company, mode: "insensitive" } }, include: { skills } });
+    expect(roles).toHaveLength(1);
+    // What the later copy leaves out keeps the first one's.
+    expect(roles[0]).toMatchObject({ location: "Utrecht", bullets: "Led the payout redesign", startYear: 2021, startMonth: 3, current: true });
+    expect(roles[0].skills.map((link) => link.skill.name.toLowerCase()).sort()).toEqual(["figma", "user research"]);
+
+    const projects = await prisma().project.findMany({ where: { name: { equals: project.name, mode: "insensitive" } }, include: { skills } });
+    expect(projects).toHaveLength(1);
+    expect(projects[0]).toMatchObject({ link: "github.com/john/tokens", bullets: "Built a CLI", startYear: 2024, current: true });
+    expect(projects[0].skills.map((link) => link.skill.name.toLowerCase()).sort()).toEqual(["figma", "user research"]);
+
+    const degrees = await prisma().education.findMany();
+    expect(degrees).toHaveLength(1);
+    expect(degrees[0]).toMatchObject({ location: "Delft", notes: "Cum laude", startYear: 2015, endYear: 2017 });
+
+    const courses = await prisma().course.findMany({ where: { name: { equals: course.name, mode: "insensitive" } } });
+    expect(courses).toHaveLength(1);
+    expect(courses[0]).toMatchObject({ notes: "Final project on churn", startYear: 2024, endMonth: 3 });
+
+    const publications = await prisma().publication.findMany({ where: { citation: publication.citation } });
+    expect(publications.map((entry) => entry.link)).toEqual(["https://doi.org/10.5555/2"]);
+
+    const references = await prisma().reference.findMany({ where: { name: { equals: "Max Roe", mode: "insensitive" } } });
+    expect(references).toHaveLength(1);
+    expect(references[0]).toMatchObject({ relation: "Manager", email: "jane.doe@example.com", phone: "+31 6 12345678" });
+  });
 });
