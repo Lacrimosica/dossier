@@ -29,6 +29,8 @@ test("fills in the profile, keeps it and shows it on the base resume", async ({ 
   await language.fill("Francese");
   await language.press("Enter");
   await language.press("Enter");
+  // The toast comes only from the update; the count alone would pass before a second row could arrive.
+  await expect(page.getByText(/^Updated French to /)).toBeVisible();
   await expect(page.getByRole("list", { name: "Your languages" }).getByText("French", { exact: true })).toHaveCount(1);
 
   await page.getByRole("navigation", { name: "Profile sections" }).getByRole("link", { name: /Experience/ }).click();
@@ -44,6 +46,8 @@ test("fills in the profile, keeps it and shows it on the base resume", async ({ 
 
   await page.reload();
   await expect(page.getByRole("button", { name: /Design Lead.*Acme Payments/ })).toBeVisible();
+  await page.getByRole("navigation", { name: "Profile sections" }).getByRole("link", { name: /Skills & languages/ }).click();
+  await expect(page.getByRole("list", { name: "Your languages" }).getByText("French", { exact: true })).toHaveCount(1);
   await page.getByRole("navigation", { name: "Profile sections" }).getByRole("link", { name: /Basics/ }).click();
   await expect(page.getByLabel("Full name")).toHaveValue("John Doe");
 
