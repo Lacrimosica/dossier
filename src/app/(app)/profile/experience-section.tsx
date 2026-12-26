@@ -63,10 +63,10 @@ function ExperienceForm({
 }) {
   const track = useTrackSave();
   // Autosave the text and dates only; skill links save on their own when toggled.
-  const { id, role, location, bullets, startYear, startMonth, endYear, endMonth, current, careerBreak } = entry;
+  const { id, role, location, descriptor, bullets, startYear, startMonth, endYear, endMonth, current, careerBreak } = entry;
   const fields = useMemo(
-    () => ({ id, role, location, bullets, startYear, startMonth, endYear, endMonth, current, careerBreak }),
-    [id, role, location, bullets, startYear, startMonth, endYear, endMonth, current, careerBreak],
+    () => ({ id, role, location, descriptor, bullets, startYear, startMonth, endYear, endMonth, current, careerBreak }),
+    [id, role, location, descriptor, bullets, startYear, startMonth, endYear, endMonth, current, careerBreak],
   );
   const { flush } = useAutosave(fields, (value) => track(saveExperience(value)));
   const set = (change: Partial<ExperienceItem>) => onChange({ ...entry, ...change });
@@ -89,7 +89,7 @@ function ExperienceForm({
         onChange={(event) => set({ role: event.target.value })}
         autoFocus={autoFocus}
       />
-      {/* A break has no company or place; what was typed before stays, unused, if it's switched back. */}
+      {/* A break has no company, line about it or place; what was typed before stays, unused, if it's switched back. */}
       {!careerBreak && (
         <>
           <SharedNameField
@@ -107,6 +107,15 @@ function ExperienceForm({
             hint="Optional. Leave it empty for remote work, or type “Remote” to show it on your resume."
             value={entry.location}
             onChange={(event) => set({ location: event.target.value })}
+          />
+          <Input
+            className="col-span-2"
+            label="About the company or role"
+            placeholder="A 40-person fintech, building card payments"
+            hint="Optional. One line, in italics under the role on your resume."
+            maxLength={300}
+            value={entry.descriptor}
+            onChange={(event) => set({ descriptor: event.target.value })}
           />
         </>
       )}

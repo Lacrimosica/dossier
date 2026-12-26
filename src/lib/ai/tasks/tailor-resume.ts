@@ -5,6 +5,7 @@ import { publicationLabel } from "@/lib/citation";
 import { documentLabels, ENGLISH_LABELS, languagesLine, type DocumentLabels } from "@/lib/document-labels";
 import { resumeCourses, resumePublications, sameName, type ProfileData } from "@/lib/profile";
 import type { RoleLocations } from "@/lib/settings";
+import { skillsText } from "@/lib/skill-groups";
 import { educationUnitLabel, GROUP_UNIT_PREFIX, groupUnitLabel, projectUnitLabel, roleUnitLabel } from "@/lib/unit-text";
 
 import { claimSources, guardUnits } from "../fact-guard";
@@ -179,9 +180,7 @@ export function resumeUnits(
   const roles = new Map(answer.roles.map((role) => [role.id, role.bullets]));
   const projects = new Map(answer.projects.map((project) => [project.id, project.bullets]));
   const notes = new Map(answer.education.map((entry) => [entry.id, entry.notes]));
-  const skills = [
-    ...new Set(answer.skills.flatMap((name) => profile.skills.find((skill) => sameName(skill.name, name))?.name ?? [])),
-  ];
+  const skills = [...new Set(answer.skills.flatMap((name) => profile.skills.find((skill) => sameName(skill.name, name)) ?? []))];
   const interests = [
     ...new Set(
       (answer.interests ?? profile.interests).flatMap((name) => profile.interests.find((interest) => sameName(interest, name)) ?? []),
@@ -198,7 +197,8 @@ export function resumeUnits(
       const bullets = (projects.get(entry.id) ?? entry.bullets.split("\n")).map((line) => line.trim()).filter(Boolean);
       return { id: `project:${entry.id}`, label: projectUnitLabel(entry), text: bullets.join("\n") };
     }),
-    { id: "skills", label: "Skills", text: skills.join(" · ") },
+    // Most relevant first, a line per group where its first skill comes, and those without a group last (#280).
+    { id: "skills", label: "Skills", text: skillsText(skills, profile.skillGroups) },
     ...profile.education.map((entry) => ({
       id: `education:${entry.id}`,
       label: educationUnitLabel(entry),

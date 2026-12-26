@@ -79,8 +79,8 @@ async function save(tx: Tx, fix: Extract<ProfileFix, { after: unknown }>): Promi
   const id = fix.kind === "merge" ? fix.keep : fix.id;
   switch (fix.section) {
     case "experience": {
-      const { role, company, location, current, bullets, skillIds } = fix.after;
-      await tx.experience.update({ where: { id }, data: { role, company, location, ...dates(fix.after), current, bullets } });
+      const { role, company, location, descriptor, current, bullets, skillIds } = fix.after;
+      await tx.experience.update({ where: { id }, data: { role, company, location, descriptor, ...dates(fix.after), current, bullets } });
       if (fix.kind === "merge") await tx.experienceSkill.createMany({ data: skillIds.map((skillId) => ({ experienceId: id, skillId })), skipDuplicates: true });
       return;
     }

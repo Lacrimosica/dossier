@@ -4,7 +4,8 @@ import { documentLabels } from "@/lib/document-labels";
 import { demoProfile, demoResumeUnits } from "@/lib/demo-profile";
 import type { ProfileData } from "@/lib/profile";
 
-import { contactHref, contactItems, displayLink, resumeContent, skillCategoryLines } from "./resume-content";
+import { contactHref, contactItems, displayLink, resumeContent } from "./resume-content";
+import { skillCategoryLines } from "./skill-groups";
 
 const today = new Date(2026, 8, 28);
 
@@ -491,6 +492,14 @@ describe("skillCategoryLines", () => {
 
   it("leaves a plain list as it is", () => {
     expect(skillCategoryLines("Figma · Node.js · User research")).toEqual([{ label: "", skills: "Figma · Node.js · User research" }]);
+  });
+
+  it("prints a base resume's skill groups without a switch (#280)", () => {
+    const profile = demoProfile();
+    const grouped = { ...profile, skillGroups: [{ id: "g1", name: "Tools", trackId: null }], skills: profile.skills.map((skill) => ({ ...skill, groupId: skill.name === "Figma" ? "g1" : null })) };
+    expect(resumeContent(grouped).skillLines?.[0]).toEqual({ label: "Tools", skills: "Figma" });
+    expect(resumeContent(grouped).skillLines).toHaveLength(2);
+    expect(resumeContent(profile).skillLines).toBeNull();
   });
 
   it("is only used with the Skill categories switch on", () => {

@@ -4,6 +4,7 @@ import { ageLabel, ENGLISH_LABELS, languagesLine, type DocumentLabels } from "@/
 import { publicationHref, publicationLink, webHref } from "@/lib/citation";
 import { companyGroups, companySpan } from "@/lib/companies";
 import { ageOn, formatBirthDate, formatDateRange, formatDuration, formatPeriod, resumeCourses, resumePublications, type Basics, type ProfileData } from "@/lib/profile";
+import { hasSkillLabels, inGroups, skillCategoryLines, skillsText, type SkillLine } from "@/lib/skill-groups";
 import { cleanSkills, GROUP_UNIT_PREFIX } from "@/lib/unit-text";
 
 // What a resume shows, worked out from the profile (the base resume) or from
@@ -63,11 +64,12 @@ export type ResumeContent = {
     /** What the link opens, or null when it isn't a web address. */
     href: string | null;
   }[];
-  /** "Figma · User research · …" */
+  /** "Figma · User research · …", a line per skill group when there are any ("Tools: Figma · Ahrefs"). */
   skills: string;
   /**
-   * The skills a line per category with the Skill categories switch on
-   * (`skillCategoryLines`); null with it off, and the section is `skills` as one paragraph.
+   * The skills a line per category (`skillCategoryLines`): on the base resume
+   * when the profile's skills are in groups (#280), on a tailored one with the
+   * Skill categories switch on. Otherwise null, and the section is `skills` as one paragraph.
    */
   skillLines: SkillLine[] | null;
   /** "Dutch: Native · English: Fluent (C2)" */
@@ -104,6 +106,8 @@ export type ExperienceSection = {
       role: string;
       /** Where this role was, when the resume shows locations and the company's roles were in different places. */
       location: string;
+      /** A line about the company or the role (#257), as written; never tailored. */
+      descriptor: string;
       dates: string;
       bullets: string[];
       /** The skills used in the role (RES-6). */
@@ -202,14 +206,14 @@ export function resumeContent(
   /** A role and what the resume says about it: its bullets, and its skills and title when a tailored resume has its own. */
   type RoleText = { entry: Role; text: string; skills?: string[]; title?: string; place?: string };
   const companies = (roles: RoleText[]): ExperienceSection["companies"] =>
-    // A career break has no company or place, whatever was typed before it was marked one.
+    // A career break has no company, line about it or place, whatever was typed before it was marked one.
     companyGroups(
       roles.map(({ entry, text, skills, title, place }) => ({
         ...entry,
         // A title and place written for this resume, such as ones translated from the chat.
         ...(title?.trim() ? { role: title } : {}),
         ...(place?.trim() ? { location: place } : {}),
-        ...(entry.careerBreak ? { company: "", location: "" } : {}),
+        ...(entry.careerBreak ? { company: "", location: "", descriptor: "" } : {}),
         text,
         skills: skills ?? namesOf(entry.skillIds),
       })),
@@ -229,6 +233,7 @@ export function resumeContent(
           id: entry.id,
           role: entry.role.trim() || (entry.careerBreak ? labels.careerBreak : ""),
           location: showLocations && places.length > 1 ? entry.location.trim() : "",
+          descriptor: entry.descriptor.trim(),
           dates: formatPeriod(entry, period),
           bullets: lines(entry.text),
           skills: gathered ? [] : entry.skills,
@@ -304,7 +309,8 @@ export function resumeContent(
     education: profile.education.map((entry) => education(entry, entry.notes)),
     courses: resumeCourses(profile.courses).map((entry) => course(entry, entry.notes)),
     publications: resumePublications(profile.publications).map((entry) => publication(entry, entry.citation)),
-    skills: profile.skills.map((skill) => skill.name).join(" · "),
+    // A line per group in the profile's order, those without a group last (#280).
+    skills: skillsText(inGroups(profile.skills, profile.skillGroups), profile.skillGroups),
     skillLines: null,
     languages: languagesLine(profile.languages, labels),
     interests: profile.interests.join(" · "),
@@ -356,37 +362,10 @@ export function resumeContent(
     );
   }
 
-  if (skillCategories && content.skills) content.skillLines = skillCategoryLines(content.skills);
+  // A tailored resume has a switch for it, on from the start when tailoring wrote groups (createApplication).
+  const groupNames = profile.skillGroups.map((group) => group.name);
+  if (units ? skillCategories && content.skills : hasSkillLabels(content.skills, groupNames)) {
+    content.skillLines = skillCategoryLines(content.skills, groupNames);
+  }
   return content;
-}
-
-/** One line of a skills section in categories: "Backend" and "TypeScript, NestJS"; no label for skills outside any. */
-export type SkillLine = { label: string; skills: string };
-
-// A label is a few words before a colon: long enough for "Sala e banco" or
-// "Cloud & DevOps", short enough that a sentence with a colon in it isn't one.
-const LABELLED = /^([^:,·;|]{1,40}):\s*(.*)$/u;
-// Where a line holding several categories starts the next: after ". ", "; ",
-// " · " or " | ", before a label and its colon. The Refine chat is asked for a
-// line each, but a model, or a person typing in a hurry, often runs them on.
-const NEXT_CATEGORY = /(?:[.;]\s+|\s+[·|]\s+)(?=[^:,.;·|]{1,40}:\s)/u;
-
-/**
- * The skills section's text as lines, a category to a line, each led by its
- * label: "Backend: TypeScript, NestJS" on its own line, or run on after the
- * last category's ". ". Bullet characters and a closing full stop go; a line
- * without a label stays one, for skills outside any category. Text with no
- * labels at all comes back as its lines unchanged, so the switch on a plain
- * list changes nothing but its line breaks.
- */
-export function skillCategoryLines(text: string): SkillLine[] {
-  return text
-    .split("\n")
-    .flatMap((line) => line.split(NEXT_CATEGORY))
-    .map((line) => line.trim().replace(/^[-•*–]\s+/u, "").replace(/\.$/u, "").trim())
-    .filter(Boolean)
-    .map((line) => {
-      const match = LABELLED.exec(line);
-      return match && match[2].trim() ? { label: match[1].trim(), skills: match[2].trim() } : { label: "", skills: line };
-    });
 }

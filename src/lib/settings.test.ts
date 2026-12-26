@@ -85,6 +85,8 @@ describe("stored settings", () => {
       adzunaAppId: null,
       adzunaKeyEnc: null,
       arbeitsagenturAcceptedAt: null,
+      scorer: null,
+      typesafeKeyEnc: null,
       agentEnabled: false,
       agentQuery: { keywords: "", place: "", country: "", radiusKm: 25, remoteOnly: false, postedWithin: "any" },
       agentHour: 7,
@@ -120,6 +122,7 @@ describe("stored settings", () => {
       usagePingChoiceAt: null,
       usagePingChoiceText: null,
       connectorEnabledAt: null,
+      connectorRedirects: [],
       browserTimeZone: null,
     });
   });
