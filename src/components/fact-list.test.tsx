@@ -95,18 +95,18 @@ describe("FactList (PRO-14, APP-15)", () => {
   describe("moving a fact to the profile (.scratch/profile-backprop)", () => {
     it("is offered only for an application's facts with text in them", () => {
       const { unmount } = render(<Harness />);
-      expect(screen.queryByRole("button", { name: /^Move fact/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /^Move to profile/ })).not.toBeInTheDocument();
       unmount();
       render(<Harness applicationId="app-1" initial={[research, { id: "f3", text: " " }]} />);
-      expect(screen.getByRole("button", { name: "Move fact 1 to your profile" })).toBeInTheDocument();
-      expect(screen.queryByRole("button", { name: "Move fact 2 to your profile" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Move to profile: fact 1" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Move to profile: fact 2" })).not.toBeInTheDocument();
     });
 
     it("moves it out of the list at once, and Undo puts it back in its place", async () => {
       const user = userEvent.setup();
       vi.mocked(moveFactBack).mockResolvedValue({ ok: true, data: research });
       render(<Harness applicationId="app-1" />);
-      await user.click(screen.getByRole("button", { name: "Move fact 1 to your profile" }));
+      await user.click(screen.getByRole("button", { name: "Move to profile: fact 1" }));
       expect(moveFactToProfile).toHaveBeenCalledWith({ id: "f1" });
       expect(latest).toEqual([notice]);
       expect(toast).toHaveBeenLastCalledWith("Moved to your profile's facts, for every application.", { action: expect.objectContaining({ label: "Undo" }) });
@@ -121,7 +121,7 @@ describe("FactList (PRO-14, APP-15)", () => {
       const user = userEvent.setup();
       vi.mocked(moveFactToProfile).mockResolvedValueOnce({ ok: false, error: "Your profile has this fact already." });
       render(<Harness applicationId="app-1" />);
-      await user.click(screen.getByRole("button", { name: "Move fact 2 to your profile" }));
+      await user.click(screen.getByRole("button", { name: "Move to profile: fact 2" }));
       await waitFor(() => expect(latest).toEqual([research, notice]));
       expect(toast).toHaveBeenLastCalledWith("Your profile has this fact already.");
     });

@@ -69,6 +69,23 @@ describe("tailoringSummary (E7-6)", () => {
     expect(untouched.list).toEqual(["Left out references, since the posting doesn't ask for them"]);
   });
 
+  it("reads skills in groups by their names, and claims no reordering for the profile's own order (#280)", () => {
+    const grouped = { ...profile, skillGroups: [{ id: "g1", name: "Tools", trackId: null }], skills: profile.skills.map((skill) => ({ ...skill, groupId: skill.name === "Figma" ? "g1" : null })) };
+    const { list } = tailoringSummary({
+      ...base,
+      profile: grouped,
+      match: { items: [] },
+      resume: [
+        { id: "summary", label: "Summary", text: profile.basics.summary },
+        ...profile.experience.map((entry) => ({ id: `experience:${entry.id}`, label: "", text: entry.bullets })),
+        { id: "skills", label: "Skills", text: "Tools: Figma\nInteraction design · Design systems · Prototyping · User research · HTML & CSS · Workshop facilitation" },
+        ...profile.courses.map((entry) => ({ id: `course:${entry.id}`, label: entry.name, text: entry.notes })),
+      ],
+      letter: [],
+    });
+    expect(list).toEqual(["Left out references, since the posting doesn't ask for them"]);
+  });
+
   it("mentions skills left out, the note, and details to check", () => {
     const summary = tailoringSummary({
       ...base,

@@ -29,6 +29,12 @@ describe("onResumeOnly (.scratch/profile-backprop)", () => {
     expect(items).toEqual([{ key: "skill:go", name: "Go", place: null, unverified: false, change: { kind: "addSkills", names: ["Go"] } }]);
   });
 
+  it("reads skills in groups or categories without their labels (#280)", () => {
+    const [first, second] = profile.skills;
+    const units = withUnit("skills", { text: `Tools: ${first.name} · Go\nMethods: ${second.name}, Kanban` });
+    expect(keys(onResumeOnly(profile, units, ENGLISH_LABELS, same))).toEqual(["skill:go", "skill:kanban"]);
+  });
+
   it("splits a part on commas unless the profile knows it whole", () => {
     const known = { ...profile, skills: [...profile.skills, { id: "s-rd", name: "Research, Development", groupId: null }] };
     const units = withUnit("skills", { text: "Research, Development · Docker, Kubernetes" });

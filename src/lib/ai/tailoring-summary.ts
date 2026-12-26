@@ -2,6 +2,7 @@ import type { Tone } from "@/generated/prisma/enums";
 import type { Match, Unit } from "@/lib/application-data";
 import { isParagraph } from "@/lib/letter-frame";
 import { resumeCourses, sameName, type ProfileData } from "@/lib/profile";
+import { inGroups, skillNamesIn } from "@/lib/skill-groups";
 import { isCourseUnit } from "@/lib/unit-text";
 import { TONES } from "@/lib/tones";
 
@@ -84,8 +85,8 @@ export function tailoringSummary({
   const publications = resume.filter((entry) => entry.id.startsWith("publication:")).length;
   if (publications > 0) list.push(`Kept your ${publications === 1 ? "publication" : `${publications} publications`} word for word`);
 
-  const skills = (unit("skills")?.text ?? "").split(" · ").filter(Boolean);
-  const profileSkills = profile.skills.map((skill) => skill.name);
+  const skills = skillNamesIn(unit("skills")?.text ?? "", profile.skillGroups.map((group) => group.name));
+  const profileSkills = inGroups(profile.skills, profile.skillGroups).map((skill) => skill.name);
   const kept = profileSkills.filter((name) => skills.some((skill) => sameName(skill, name)));
   if (skills.length > 1 && !skills.every((skill, index) => kept[index] && sameName(skill, kept[index]))) {
     list.push(`Ordered your skills by what ${where} asks for`);

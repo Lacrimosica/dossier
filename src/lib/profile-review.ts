@@ -40,7 +40,7 @@ export const MAX_FIXES = 50;
 const MAX_REASON = 300;
 
 const TEXT_FIELDS = {
-  experience: ["role", "company", "location"],
+  experience: ["role", "company", "location", "descriptor"],
   projects: ["name", "link"],
   education: ["degree", "school", "location"],
   courses: ["name", "provider", "duration", "link"],

@@ -159,7 +159,7 @@ function FactRow({
           variant="text"
           size="sm"
           className="mt-1.5 shrink-0"
-          aria-label={`Move fact ${number} to your profile`}
+          aria-label={`Move to profile: fact ${number}`}
           onClick={() => {
             // What's typed goes first, so the profile gets the fact as it reads.
             flush();

@@ -45,9 +45,12 @@ test("says a newer release is out until Not now, and again for the next one", as
   await expect(page.getByText("Version 99.0.0 is available.")).toBeVisible();
   await expect(page.getByRole("switch", { name: "Check for updates daily" })).toHaveAttribute("aria-checked", "true");
 
+  // The notice hides before the server has saved that, so leaving at once could lose it.
+  const saved = page.waitForResponse((response) => response.request().method() === "POST");
   await notice.getByRole("button", { name: "Not now" }).click();
   await expect(notice).toBeHidden();
-  await expect(page.getByRole("button", { name: /^(Dark|Light) mode$/ })).toBeFocused();
+  await expect(page.getByRole("switch", { name: "Privacy mode" })).toBeFocused();
+  await saved;
   await page.goto("/applications");
   await expect(page.getByRole("region", { name: /is out$/ })).toBeHidden();
 

@@ -4,6 +4,7 @@ import type { DocumentLabels } from "@/lib/document-labels";
 import { isSpokenLanguage, spokenLanguage } from "@/lib/languages";
 import { LANGUAGE_LEVELS, sameName, type ProfileData } from "@/lib/profile";
 import type { ProfileChange } from "@/lib/profile-changes";
+import { withoutSkillLabels } from "@/lib/skill-groups";
 import { projectUnitLabel, roleUnitLabel } from "@/lib/unit-text";
 
 // What a tailored resume has and the profile doesn't (.scratch/profile-backprop):
@@ -97,7 +98,7 @@ export function onResumeOnly(profile: ProfileData, units: readonly Unit[], label
   const spelled = (name: string) => skillNames.find((known) => sameName(known, name)) ?? name;
 
   const skillsLine = unitOf("skills");
-  for (const name of unknownNames(skillsLine?.text ?? "", skillNames)) {
+  for (const name of unknownNames(withoutSkillLabels(skillsLine?.text ?? "", profile.skillGroups.map((group) => group.name)), skillNames)) {
     items.push({ key: `skill:${name.toLowerCase()}`, name, place: null, unverified: marked(skillsLine, name), change: { kind: "addSkills", names: [name] } });
   }
 
