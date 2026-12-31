@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -113,18 +113,73 @@ describe("Documents settings (E10-3)", () => {
   it("keeps footer versions to switch between, each a copy of the one in use to start with", async () => {
     const user = userEvent.setup();
     render(<DocumentsSection initial={{ ...initial, privacyConsent: "always" }} preview={preview} signature={null} city="Torino" />);
-    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Delete/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add version" }));
     const { footers, footerId } = vi.mocked(updateSettings).mock.lastCall![0];
     expect(footers).toHaveLength(2);
     expect(footers![1]).toMatchObject({ name: "Privacy consent (copy)", text: initial.footers[0].text, id: footerId });
-    const inUse = screen.getByLabelText("Footer in use") as HTMLSelectElement;
-    expect(inUse.selectedOptions[0].text).toBe("Privacy consent (copy)");
+    // Its name is ready to type over.
+    expect(screen.getByLabelText("Footer name")).toHaveFocus();
+    await user.keyboard("Waiver{Enter}");
+    expect(updateSettings).toHaveBeenLastCalledWith({ footers: [initial.footers[0], { ...footers![1], name: "Waiver" }] });
+    expect(screen.getByRole("radio", { name: "Waiver" })).toBeChecked();
 
-    await user.selectOptions(inUse, "Privacy consent");
+    await user.click(screen.getByRole("radio", { name: "Privacy consent" }));
     expect(updateSettings).toHaveBeenLastCalledWith({ footerId: "consent" });
-    await user.click(screen.getByRole("button", { name: "Delete" }));
-    expect(updateSettings).toHaveBeenLastCalledWith({ footers: [footers![1]], footerId });
+  });
+
+  describe("with two footer versions", () => {
+    const [consent] = initial.footers;
+    const waiver = { ...consent, id: "waiver", name: "Waiver", text: "I authorise it." };
+    const openTwo = () =>
+      render(
+        <DocumentsSection
+          initial={{ ...initial, privacyConsent: "always", footers: [consent, waiver] }}
+          preview={preview}
+          signature={null}
+          city="Torino"
+        />,
+      );
+
+    it("renames one that isn't in use, and keeps the name on Escape or when left blank", async () => {
+      const user = userEvent.setup();
+      openTwo();
+      const rename = (name: string) => user.click(screen.getByRole("button", { name: `Rename “${name}”` }));
+      await rename("Waiver");
+      await user.keyboard("Nope{Escape}");
+      await rename("Waiver");
+      await user.clear(screen.getByLabelText("Footer name"));
+      await user.tab();
+      expect(updateSettings).not.toHaveBeenCalled();
+
+      await rename("Waiver");
+      await user.keyboard("Full waiver");
+      await user.tab();
+      expect(updateSettings).toHaveBeenCalledWith({ footers: [consent, { ...waiver, name: "Full waiver" }] });
+      expect(screen.getByRole("radio", { name: "Privacy consent" })).toBeChecked();
+    });
+
+    it("deletes one that isn't in use, leaving the choice alone", async () => {
+      const user = userEvent.setup();
+      openTwo();
+      await user.click(screen.getByRole("button", { name: "Delete “Waiver”" }));
+      expect(updateSettings).toHaveBeenLastCalledWith({ footers: [consent], footerId: "consent" });
+      expect(vi.mocked(toast).mock.lastCall![0]).toBe("Deleted “Waiver”.");
+    });
+
+    it("moves to the next one when the one in use is deleted, and Undo brings it back in its place", async () => {
+      const user = userEvent.setup();
+      openTwo();
+      await user.click(screen.getByRole("button", { name: "Delete “Privacy consent”" }));
+      expect(updateSettings).toHaveBeenLastCalledWith({ footers: [waiver], footerId: "waiver" });
+      const [message, options] = vi.mocked(toast).mock.lastCall!;
+      expect(message).toBe("Deleted “Privacy consent”. “Waiver” is now in use.");
+      // Edits made before Undo are kept.
+      await user.type(screen.getByLabelText("Wording"), "!");
+      act(() => options!.action!.onClick());
+      expect(updateSettings).toHaveBeenLastCalledWith({ footers: [consent, { ...waiver, text: "I authorise it.!" }], footerId: "consent" });
+      expect(screen.getByRole("radio", { name: "Privacy consent" })).toBeChecked();
+    });
   });
 
   it("adds the place, defaulting to the profile's city, and the signature to a footer", async () => {

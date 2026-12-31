@@ -14,6 +14,7 @@ test("signs the base resume's footer with the place, the date and a drawn signat
   await page.getByLabel("Resume footer").selectOption("On every resume");
   await page.getByRole("button", { name: "Add version" }).click();
   await page.getByLabel("Footer name").fill("Waiver");
+  await page.getByLabel("Footer name").press("Enter");
   await page.getByLabel("Wording").fill("I authorise the processing of my personal data.");
   await page.getByRole("switch", { name: "Place and date" }).click();
   await page.getByLabel("Place", { exact: true }).fill("Torino");
@@ -46,9 +47,22 @@ test("signs the base resume's footer with the place, the date and a drawn signat
 
   // Back to the first version: the consent line on its own.
   await page.goto("/settings?section=documents");
-  await page.getByLabel("Footer in use").selectOption("Privacy consent");
+  await page.getByRole("radio", { name: "Privacy consent" }).check();
   await expect(page.getByText("Saved just now")).toBeVisible();
   await page.goto("/resume");
   await expect(resume.getByText(/Autorizzo il trattamento/)).toBeVisible();
   await expect(resume.getByRole("img", { name: "Signature" })).toHaveCount(0);
+
+  // Any version can be renamed or deleted without switching to it, and a delete undone.
+  await page.goto("/settings?section=documents");
+  await page.getByRole("button", { name: "Rename “Waiver”" }).click();
+  await page.getByLabel("Footer name").fill("Full waiver");
+  await page.getByLabel("Footer name").press("Enter");
+  await page.getByRole("button", { name: "Delete “Full waiver”" }).click();
+  await expect(page.getByRole("radio", { name: "Full waiver" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(page.getByText("Saved just now")).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole("radio", { name: "Full waiver" })).not.toBeChecked();
+  await expect(page.getByRole("radio", { name: "Privacy consent" })).toBeChecked();
 });
