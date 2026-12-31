@@ -695,6 +695,10 @@ enum VersionCause {
   BEFORE_RESTORE
   /// An earlier version brought back.
   RESTORED
+  /// Saved just before taking parts from another application's resume, so nothing is lost.
+  BEFORE_MERGE
+  /// Took parts from another application's resume (.scratch/resume-compare).
+  MERGED
 }
 
 /// A tailored document's units as they were at one point (E8-10).

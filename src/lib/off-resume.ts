@@ -98,7 +98,7 @@ export function offResume(profile: ProfileData, units: readonly Unit[], trimmed:
  * mustn't move it; courses go last among courses, which are kept by relevance
  * for the page limit to cut from the end.
  */
-function placeOf(units: readonly Unit[], unitId: string, profile: ProfileData): number {
+export function placeOf(units: readonly Unit[], unitId: string, profile: ProfileData): number {
   const [prefix, id] = [unitId.slice(0, unitId.indexOf(":") + 1), unitId.slice(unitId.indexOf(":") + 1)];
   const inProfile = (entries: readonly { id: string }[]) => entries.map((entry) => `${prefix}${entry.id}`);
   const role = prefix === "experience:" ? profile.experience.find((entry) => entry.id === id) : undefined;
