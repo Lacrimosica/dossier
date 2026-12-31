@@ -20,11 +20,18 @@ function section(text: string, label: string): unknown {
 }
 
 type Profile = {
+  headline: string;
   summary: string;
   skills: string[];
   experience: { id: string; bullets: string[] }[];
+  /** Left out when the roles aren't grouped. */
+  experienceGroups?: { id: string; name: string }[];
   projects: { id: string; bullets: string[] }[];
   education: { id: string; notes: string }[];
+  /** Left out when the profile has none on resumes. */
+  courses?: { id: string; notes: string }[];
+  /** Left out when the profile has none. */
+  interests?: string[];
 };
 type Unit = { id: string; label: string; text: string };
 
@@ -71,11 +78,22 @@ const answers: Record<string, (messages: Message[]) => unknown> = {
   tailored_resume: (messages) => {
     const profile = section(messages[1].content, "The candidate's profile:\n") as Profile;
     return {
+      // Recognisably written for the job, from the profile's own headline.
+      headline: `${profile.headline} · Payments`,
       summary: profile.summary,
       roles: profile.experience.map((entry) => ({ id: entry.id, bullets: entry.bullets })),
+      // The profile's own order of groups.
+      groupOrder: (profile.experienceGroups ?? []).map((group) => group.id),
+      // Their names as the profile has them: the same language.
+      groupNames: (profile.experienceGroups ?? []).map((group) => ({ id: group.id, name: group.name })),
       projects: profile.projects.map((entry) => ({ id: entry.id, bullets: entry.bullets })),
       skills: profile.skills,
       education: profile.education.map((entry) => ({ id: entry.id, notes: entry.notes })),
+      // Only the first course, as if the rest didn't help with this job.
+      courses: (profile.courses ?? []).slice(0, 1).map((entry) => ({ id: entry.id, notes: entry.notes })),
+      interests: profile.interests ?? [],
+      // Asked only when Settings → "Locations on resumes" leaves it to the posting.
+      showLocations: false,
     };
   },
 
@@ -88,6 +106,28 @@ const answers: Record<string, (messages: Message[]) => unknown> = {
       score,
       reasons: [score >= 70 ? `The profile's product design roles match "${title}".` : `"${title}" is further from the profile's roles.`],
       redFlags: score >= 70 ? [] : ["The profile shows no UX research lead role."],
+    };
+  },
+
+  // The profile review: the first two roles at the same company, and the
+  // first two skills that are the same name but for case, punctuation and
+  // ".js", so a spec gets fixes once it sets up such duplicates.
+  profile_review: (messages) => {
+    const { experience, skills } = section(messages[1].content, "The candidate's profile:\n") as {
+      experience: { id: string; company: string }[];
+      skills: { id: string; name: string }[];
+    };
+    const company = (entry: { company: string }) => entry.company.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/inc$/, "");
+    const first = experience.find((entry, index) => experience.some((other, at) => at > index && company(other) === company(entry)));
+    const twin = first && experience.find((other) => other !== first && company(other) === company(first));
+    const skill = (name: string) => name.toLowerCase().replace(/\.js$/, "").replace(/[^a-z0-9]/g, "");
+    const one = skills.find((entry, index) => skills.some((other, at) => at > index && skill(other.name) === skill(entry.name)));
+    const two = one && skills.find((other) => other !== one && skill(other.name) === skill(one.name));
+    return {
+      merges: first && twin ? [{ section: "experience", ids: [first.id, twin.id], keep: first.id, bullets: null, reason: `Both are your role at ${first.company}, entered twice.` }] : [],
+      edits: [],
+      deletions: [],
+      skillMerges: one && two ? [{ ids: [one.id, two.id], keep: one.id, reason: `"${one.name}" and "${two.name}" are the same skill.` }] : [],
     };
   },
 
@@ -117,6 +157,19 @@ const answers: Record<string, (messages: Message[]) => unknown> = {
     signOff: "Warm regards,",
   }),
 
+  profile_chat: (messages) => {
+    const said = messages.at(-1)!.content;
+    const empty = { question: false, declined: false, entries: [], edits: [], addBullets: [], skills: [], languages: [], interests: [], facts: [], basics: [] };
+    if (/certificate/i.test(said)) {
+      return {
+        ...empty,
+        reply: "Here's your certificate. Add it if it looks right.",
+        entries: [{ section: "courses", role: "", company: "", name: "AWS Solutions Architect", provider: "Amazon", degree: "", school: "", location: "", link: "", duration: "", notes: "", bullets: [], skills: [], startYear: 2025, startMonth: 3, endYear: null, endMonth: null, current: false }],
+      };
+    }
+    if (/\bwhen\b/i.test(said)) return { ...empty, reply: "When did you start there?", question: true };
+    return { ...empty, reply: "Tell me what to add to your profile: a role, a certificate, a skill or a fact about you." };
+  },
   refinement: (messages) => {
     const request = messages.at(-1)!.content;
     if (/kubernetes/i.test(request)) {
@@ -151,6 +204,7 @@ const answers: Record<string, (messages: Message[]) => unknown> = {
     },
     skills: ["Figma", "Service design"],
     languages: [{ name: "Dutch", level: "NATIVE" }],
+    interests: [],
     experience: [
       {
         role: "Design Lead",
@@ -167,7 +221,20 @@ const answers: Record<string, (messages: Message[]) => unknown> = {
       },
     ],
     projects: [],
-    education: [],
+    education: [
+      {
+        degree: "BA Interaction Design",
+        school: "HKU",
+        location: "Utrecht",
+        startYear: 2014,
+        startMonth: null,
+        endYear: 2018,
+        endMonth: null,
+        current: false,
+        notes: "",
+      },
+    ],
+    courses: [],
     publications: [],
     references: [],
   }),

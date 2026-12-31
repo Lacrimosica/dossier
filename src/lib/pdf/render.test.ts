@@ -5,14 +5,16 @@ const fake = vi.hoisted(() => {
   type Handler = () => void;
   const state = {
     launches: 0,
+    launchArgs: [] as string[],
     printing: 0,
     maxPrinting: 0,
     releases: [] as (() => void)[],
     routes: [] as string[],
     disconnect: undefined as Handler | undefined,
   };
-  const launch = async () => {
+  const launch = async (options?: { args?: string[] }) => {
     state.launches += 1;
+    state.launchArgs = options?.args ?? [];
     return {
       on: (event: string, handler: Handler) => {
         if (event === "disconnected") state.disconnect = handler;
@@ -73,6 +75,11 @@ describe("renderPdf", () => {
       "continue http://localhost:3000/_next/static/app.css",
       "abort https://fonts.example/font.woff2",
     ]);
+  });
+
+  it("lays text out unhinted, as the preview does, so the PDF breaks onto the same pages", async () => {
+    await settle();
+    expect(fake.state.launchArgs).toContain("--font-render-hinting=none");
   });
 
   it("reuses one browser and prints at most two pages at once, queueing the rest", async () => {

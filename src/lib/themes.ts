@@ -1,16 +1,24 @@
 import {
+  CourseColumns,
   DateStyle,
   Density,
+  EducationColumns,
   HeaderStyle,
   HeadingStyle,
+  MarkerScope,
+  MarkerStyle,
   PaperSize,
+  PeriodDisplay,
+  PhotoBackground,
   PhotoPosition,
   PhotoShape,
+  ResumeDateFormat,
   SidebarStyle,
   ThemeAlign,
   ThemeFont,
   ThemeLayout,
 } from "@/generated/prisma/enums";
+import { CONTACT_SEPARATOR } from "@/lib/resume-content";
 
 // Resume themes (RES-2…RES-4) and the page geometry every document shares.
 // The numbers come from the prototype (`H`, `D` and `FONTS` in
@@ -33,9 +41,22 @@ export type ThemeData = {
   headerStyle: HeaderStyle;
   sidebarStyle: SidebarStyle;
   dateStyle: DateStyle;
+  /** "Mar 2021", "03/2021" or "2021". */
+  dateFormat: ResumeDateFormat;
+  /** A role's dates, its length, or both. */
+  periodDisplay: PeriodDisplay;
   /** The profile photo's shape and place (#224). */
   photoShape: PhotoShape;
   photoPosition: PhotoPosition;
+  /** What's behind the photo: as taken, or its cutout on white or a tint (photo-background spec). */
+  photoBackground: PhotoBackground;
+  /** Courses & certificates in one column, or two side by side. */
+  courseColumns: CourseColumns;
+  /** Degrees in one column, or two side by side. */
+  educationColumns: EducationColumns;
+  /** How blocks of content show where they start and end, and which blocks. */
+  markerStyle: MarkerStyle;
+  markerScope: MarkerScope;
 };
 
 /** What a theme that doesn't say otherwise has: the look of the first six built-ins. */
@@ -43,8 +64,15 @@ export const THEME_STYLE_DEFAULTS = {
   headerStyle: HeaderStyle.PLAIN,
   sidebarStyle: SidebarStyle.PLAIN,
   dateStyle: DateStyle.INLINE,
+  dateFormat: ResumeDateFormat.MONTH_YEAR,
+  periodDisplay: PeriodDisplay.DATES,
   photoShape: PhotoShape.CIRCLE,
   photoPosition: PhotoPosition.HEADER_END,
+  photoBackground: PhotoBackground.ORIGINAL,
+  courseColumns: CourseColumns.ONE,
+  educationColumns: EducationColumns.ONE,
+  markerStyle: MarkerStyle.NONE,
+  markerScope: MarkerScope.SECTIONS,
 } satisfies Partial<ThemeData>;
 type StyleField = keyof typeof THEME_STYLE_DEFAULTS;
 
@@ -63,6 +91,7 @@ export const BUILT_IN_THEMES: ThemeData[] = (
     { id: "folio", name: "Folio", headFont: "PLAYFAIR", bodyFont: "LORA", accent: "#1d1c1a", layout: "SIDE_HEADINGS", align: "LEFT", headingStyle: "PLAIN", density: "AIRY", photoShape: "ROUNDED", photoPosition: "HEADER_START" },
     { id: "console", name: "Console", headFont: "JETBRAINS_MONO", bodyFont: "WORK_SANS", accent: "#4a5563", layout: "SPLIT", align: "LEFT", headingStyle: "BAND", density: "COMPACT", sidebarStyle: "TINTED", photoShape: "SQUARE", photoPosition: "SIDEBAR" },
     { id: "atlas", name: "Atlas", headFont: "LIBRE_CASLON", bodyFont: "INTER", accent: "#a14a1f", layout: "SINGLE", align: "CENTER", headingStyle: "CAPS", density: "REGULAR", headerStyle: "BANNER", dateStyle: "TIMELINE", photoPosition: "ABOVE_NAME" },
+    { id: "brief", name: "Brief", headFont: "GARAMOND", bodyFont: "GARAMOND", accent: "#1d1c1a", layout: "SINGLE", align: "LEFT", headingStyle: "CAPS_RULE", density: "COMPACT", headerStyle: "BOLD", dateStyle: "STACKED" },
   ] satisfies (Omit<ThemeData, "builtIn" | StyleField> & Partial<Pick<ThemeData, StyleField>>)[]
 ).map((theme) => ({ ...THEME_STYLE_DEFAULTS, ...theme, builtIn: true }));
 
@@ -149,8 +178,9 @@ export function accentName(accent: string): string {
 }
 
 /**
- * Section titles: underlined, small caps or plain, or small caps after an
- * accent bar or on a pale band of the accent (document.module.css draws those two).
+ * Section titles: underlined, small caps or plain, small caps after an accent
+ * bar or on a pale band of the accent (document.module.css draws those two),
+ * or bold capitals underlined.
  */
 export const HEADING_STYLES: Record<
   HeadingStyle,
@@ -170,6 +200,7 @@ export const HEADING_STYLES: Record<
   [HeadingStyle.PLAIN]: { label: "Plain", size: 15, weight: 500, uppercase: false, tracking: "-.005em", rule: false, padding: 0 },
   [HeadingStyle.BAR]: { label: "Accent bar", size: 9.5, weight: 700, uppercase: true, tracking: ".14em", rule: false, padding: 0, marker: "bar" },
   [HeadingStyle.BAND]: { label: "Tinted band", size: 9.5, weight: 600, uppercase: true, tracking: ".14em", rule: false, padding: 0, marker: "band" },
+  [HeadingStyle.CAPS_RULE]: { label: "Capitals, underlined", size: 12, weight: 700, uppercase: true, tracking: ".02em", rule: true, padding: 2 },
 };
 
 /** Spacing: page padding, gaps between sections and items, body text size and line height. */
@@ -206,6 +237,7 @@ export const ALIGNMENTS: Record<ThemeAlign, { label: string }> = {
 export const HEADER_STYLES: Record<HeaderStyle, { label: string }> = {
   [HeaderStyle.PLAIN]: { label: "Plain" },
   [HeaderStyle.BANNER]: { label: "Banner" },
+  [HeaderStyle.BOLD]: { label: "Bold" },
 };
 
 export const SIDEBAR_STYLES: Record<SidebarStyle, { label: string }> = {
@@ -216,6 +248,41 @@ export const SIDEBAR_STYLES: Record<SidebarStyle, { label: string }> = {
 export const DATE_STYLES: Record<DateStyle, { label: string }> = {
   [DateStyle.INLINE]: { label: "Beside the title" },
   [DateStyle.TIMELINE]: { label: "Timeline" },
+  [DateStyle.STACKED]: { label: "Two lines" },
+};
+
+export const DATE_FORMATS: Record<ResumeDateFormat, { label: string }> = {
+  [ResumeDateFormat.MONTH_YEAR]: { label: "Mar 2021" },
+  [ResumeDateFormat.NUMERIC]: { label: "03/2021" },
+  [ResumeDateFormat.YEAR]: { label: "2021" },
+};
+
+export const PERIOD_DISPLAYS: Record<PeriodDisplay, { label: string }> = {
+  [PeriodDisplay.DATES]: { label: "Dates" },
+  [PeriodDisplay.LENGTH]: { label: "Length" },
+  [PeriodDisplay.BOTH]: { label: "Dates and length" },
+};
+
+export const COURSE_COLUMNS: Record<CourseColumns, { label: string }> = {
+  [CourseColumns.ONE]: { label: "One column" },
+  [CourseColumns.TWO]: { label: "Two columns" },
+};
+
+export const EDUCATION_COLUMNS: Record<EducationColumns, { label: string }> = {
+  [EducationColumns.ONE]: { label: "One column" },
+  [EducationColumns.TWO]: { label: "Two columns" },
+};
+
+export const MARKER_STYLES: Record<MarkerStyle, { label: string }> = {
+  [MarkerStyle.NONE]: { label: "None" },
+  [MarkerStyle.LINE]: { label: "Line" },
+  [MarkerStyle.TINT]: { label: "Tint" },
+};
+
+export const MARKER_SCOPES: Record<MarkerScope, { label: string }> = {
+  [MarkerScope.MULTI_ROLE]: { label: "Companies with several roles" },
+  [MarkerScope.COMPANIES]: { label: "All companies" },
+  [MarkerScope.SECTIONS]: { label: "All sections" },
 };
 
 /**
@@ -227,6 +294,12 @@ export const PHOTO_SHAPES: Record<PhotoShape, { label: string; header: { width: 
   [PhotoShape.ROUNDED]: { label: "Rounded square", header: { width: 80, height: 80 }, sidebar: { width: 104, height: 104 } },
   [PhotoShape.SQUARE]: { label: "Square", header: { width: 80, height: 80 }, sidebar: { width: 104, height: 104 } },
   [PhotoShape.PORTRAIT]: { label: "Portrait", header: { width: 72, height: 96 }, sidebar: { width: 96, height: 128 } },
+};
+
+export const PHOTO_BACKGROUNDS: Record<PhotoBackground, { label: string }> = {
+  [PhotoBackground.ORIGINAL]: { label: "As taken" },
+  [PhotoBackground.WHITE]: { label: "White" },
+  [PhotoBackground.TINT]: { label: "Accent tint" },
 };
 
 export const PHOTO_POSITIONS: Record<PhotoPosition, { label: string }> = {
@@ -256,6 +329,7 @@ function documentFamily(font: ThemeFont): string {
 export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layout) {
   const split = hasSidebar(layout);
   const serifHeading = THEME_FONTS[theme.headFont].serif;
+  const bold = theme.headerStyle === HeaderStyle.BOLD;
   return {
     /** A sidebar layout, the sidebar on either side. */
     split,
@@ -265,11 +339,27 @@ export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layou
     // Sidebar layouts always align the header left.
     centered: !split && theme.align === ThemeAlign.CENTER,
     banner: theme.headerStyle === HeaderStyle.BANNER,
+    /** The name in bold over the contacts, without the headline. */
+    boldHeader: bold,
+    /** Between contact details: a bold header separates them with bars. */
+    contactSeparator: bold ? " | " : CONTACT_SEPARATOR,
     timeline: theme.dateStyle === DateStyle.TIMELINE,
+    stacked: theme.dateStyle === DateStyle.STACKED,
+    dateFormat: theme.dateFormat,
+    periodDisplay: theme.periodDisplay,
+    /** Courses side by side; each then has its dates on its own line, whatever the date style. */
+    courseColumns: theme.courseColumns === CourseColumns.TWO,
+    /** Degrees side by side, laid out as courses are. */
+    educationColumns: theme.educationColumns === EducationColumns.TWO,
+    /** The line or tint on a block of content; null without one. */
+    marker: theme.markerStyle === MarkerStyle.NONE ? null : theme.markerStyle,
+    markerScope: theme.markerScope,
     photo: {
       shape: theme.photoShape,
       // Only a sidebar layout has a sidebar to put it in.
       position: !split && theme.photoPosition === PhotoPosition.SIDEBAR ? PhotoPosition.HEADER_END : theme.photoPosition,
+      /** What goes behind the cutout; null shows the photo as taken. */
+      background: theme.photoBackground === PhotoBackground.ORIGINAL ? null : theme.photoBackground,
     },
     headFamily: documentFamily(theme.headFont),
     bodyFamily: documentFamily(theme.bodyFont),
@@ -278,7 +368,7 @@ export function resolveTheme(theme: ThemeData, layout: ThemeLayout = theme.layou
     onAccent: contrastRatio(theme.accent, "#ffffff") >= contrastRatio(theme.accent, INK) ? "#ffffff" : INK,
     heading: HEADING_STYLES[theme.headingStyle],
     density: DENSITIES[theme.density],
-    name: serifHeading ? { size: 30, weight: 500 } : { size: 25, weight: 600 },
+    name: { size: serifHeading ? 30 : 25, weight: bold ? 700 : serifHeading ? 500 : 600 },
   };
 }
 export type ResolvedTheme = ReturnType<typeof resolveTheme>;

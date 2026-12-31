@@ -11,7 +11,8 @@ import { applyApiKeyChange } from "@/lib/ai/api-key";
 import { keyStateOf, loadAiConfig, resolveAiConfig } from "@/lib/ai/config";
 import type { KeyState } from "@/lib/ai/provider-options";
 import { DOCUMENT_LANGUAGES } from "@/lib/document-language";
-import { deleteAllBackups } from "@/lib/backups";
+import { deleteAllBackups, writeBackup } from "@/lib/backups";
+import { logServerError } from "@/lib/log";
 import { env } from "@/lib/env";
 import { JobSearchError, testSource } from "@/lib/job-search";
 import { credentialsFor, jobSearchView, loadJobSearchConfig, requestContext } from "@/lib/job-search/config";
@@ -28,8 +29,9 @@ import { askJev } from "@/lib/scoring/typesafe";
 import { applySecretChange, JOB_SOURCE_KEY, TYPESAFE_KEY } from "@/lib/secrets";
 
 import { seedBuiltIns } from "../../../../prisma/seed/built-ins";
-import { isJobRetention } from "@/lib/settings";
+import { footerVersionSchema, isJobRetention, MAX_FOOTER_VERSIONS } from "@/lib/settings";
 import { loadSettings, saveSettings } from "@/lib/settings-data";
+import { isSignatureDataUrl, SIGNATURE_KEY, SIGNATURE_MAX_LENGTH } from "@/lib/signature";
 
 // Settings → AI provider (E6-3). Every field saves on its own, so a test
 // or a model list always reflects what's saved.
@@ -240,6 +242,12 @@ export const updateSettings = action(
     fileNamePattern: z.string().max(200).optional(),
     includeRefs: z.boolean().optional(),
     pageLimit: z.enum(["1", "2", "none"]).optional(),
+    roleLocations: z.enum(["never", "posting", "always"]).optional(),
+    privacyConsent: z.enum(["never", "italian", "always"]).optional(),
+    privacyConsentText: z.string().max(1000).optional(),
+    /** Every footer version, as the list now stands. */
+    footers: z.array(footerVersionSchema).min(1).max(MAX_FOOTER_VERSIONS, `Keep up to ${MAX_FOOTER_VERSIONS} footers.`).optional(),
+    footerId: z.string().max(40).optional(),
     nightlyBackup: z.boolean().optional(),
     jobRetentionHours: z.number().refine(isJobRetention).optional(),
     updateCheck: z.boolean().optional(),
@@ -249,6 +257,25 @@ export const updateSettings = action(
     return null;
   },
 );
+
+/**
+ * Saves the signature for resume footers, drawn on the pad or uploaded and
+ * cleaned up in the browser. It's a profile field, like the photo, so the
+ * export and Delete everything cover it.
+ */
+export const saveSignature = action(
+  z.object({ src: z.string().max(SIGNATURE_MAX_LENGTH, "That signature is too big. Try a smaller image.").refine(isSignatureDataUrl, "That isn't a signature Dossier can use.") }),
+  async ({ src }) => {
+    await prisma.profileField.upsert({ where: { key: SIGNATURE_KEY }, create: { key: SIGNATURE_KEY, value: src }, update: { value: src } });
+    return null;
+  },
+);
+
+/** Removes the signature; footers that show one print the place and date alone. */
+export const removeSignature = action(z.object({}), async () => {
+  await prisma.profileField.deleteMany({ where: { key: SIGNATURE_KEY } });
+  return null;
+});
 
 /**
  * "Other language…" (SET-7): adds a language to the list and writes
@@ -270,6 +297,22 @@ export const startZippingPdfs = action(z.object({}), async () => {
   const documents = await countTailoredDocuments();
   if (documents === 0) throw new ActionError("There are no tailored documents to download yet.");
   return { jobId: await startJob(zipPdfsJob, {}), documents };
+});
+
+/**
+ * "Back up now": a backup on request, named "manual" so it's told apart
+ * from the nightly ones. It leaves the schedule alone: the 03:00 run still
+ * happens, and its failure notice stays until a nightly run clears it.
+ */
+export const backUpNow = action(z.object({}), async () => {
+  try {
+    const name = await writeBackup("manual");
+    revalidatePath("/settings");
+    return { name };
+  } catch (error) {
+    logServerError("manual backup", error);
+    throw new ActionError(`The backup couldn't be written: ${error instanceof Error ? error.message : "unknown error"}`);
+  }
 });
 
 /**
@@ -302,8 +345,11 @@ export const deleteEverything = action(z.object({ confirm: z.literal("DELETE") }
     // Applications take their history, documents, chat and notes along.
     await tx.application.deleteMany();
     await tx.experience.deleteMany();
+    await tx.entryGroup.deleteMany();
     await tx.project.deleteMany();
     await tx.skill.deleteMany();
+    await tx.skillGroup.deleteMany();
+    await tx.skillTrack.deleteMany();
     await tx.language.deleteMany();
     await tx.education.deleteMany();
     await tx.publication.deleteMany();

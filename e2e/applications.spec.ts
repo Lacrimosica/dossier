@@ -29,6 +29,9 @@ test("drags a card to another column", async ({ page }) => {
 
 test("moves a card from the keyboard", async ({ page }) => {
   await page.goto("/applications");
+  // A key pressed as the page comes alive opens the menu, but before Radix has
+  // seen the keyboard being used, so focus stays on the menu instead of its first item.
+  await page.waitForLoadState("networkidle");
   await page.getByRole("button", { name: /^Actions for Product Designer, Mobile, Kestrel Maps/ }).focus();
   await page.keyboard.press("Enter");
   // Radix moves focus to the first item once the menu is open.

@@ -10,7 +10,9 @@ import type { z } from "zod";
 import { DocumentKind } from "@/generated/prisma/enums";
 import { extractedSchema, trimmedSchema, unitsSchema, type Trimmed, type Unit } from "@/lib/application-data";
 import { prisma } from "@/lib/prisma";
-import { loadProfile } from "@/lib/profile-data";
+import { loadProfile, loadSignature } from "@/lib/profile-data";
+import { resumeFooter } from "@/lib/resume-footer";
+import { footerFor, showsRoleLocations } from "@/lib/settings";
 import { loadSettings } from "@/lib/settings-data";
 import { loadTheme, THEME_FIELDS } from "@/lib/theme-data";
 import { BUILT_IN_THEMES, type ThemeData } from "@/lib/themes";
@@ -57,7 +59,7 @@ export type DocumentData = { units: Unit[]; theme: ThemeData; trimmed?: Trimmed 
  * the same for the page and for printing (E8-8).
  */
 export async function loadDocuments(id: string) {
-  const [application, profile, settings] = await Promise.all([loadApplication(id), loadProfile(), loadSettings()]);
+  const [application, profile, settings, signature] = await Promise.all([loadApplication(id), loadProfile(), loadSettings(), loadSignature()]);
   const baseTheme = (await loadTheme(settings.baseThemeId)) ?? BUILT_IN_THEMES[0];
   const documentData = (kind: DocumentKind): DocumentData | null => {
     const document = application.documents.find((entry) => entry.kind === kind);
@@ -66,6 +68,17 @@ export async function loadDocuments(id: string) {
     return document && units ? { units, theme: document.theme ?? baseTheme, ...(trimmed?.length ? { trimmed } : {}) } : null;
   };
   const extracted = readJson(extractedSchema, application.extracted);
+  // Dated the day it was sent; until then, today. The resume's footer shares it unless the user picked a date for it.
+  const sentDay = calendarDay(application.sentAt ?? undefined);
+  const signatureDate = application.signatureDate ?? sentDay;
+  const footerWhenOn = resumeFooter(footerFor(settings, application.language, true), {
+    language: application.language,
+    date: signatureDate,
+    dateFormat: settings.dateFormat,
+    city: profile.basics.city,
+    name: profile.basics.name,
+    signature,
+  });
   return {
     application,
     profile,
@@ -77,7 +90,14 @@ export async function loadDocuments(id: string) {
     email: documentData(DocumentKind.EMAIL)?.units ?? null,
     /** Settings → "Include references", when the posting asks for them (SET-9). */
     includeReferences: settings.includeRefs && extracted?.asksForReferences === true,
-    /** Dated the day it was sent; until then, today. */
-    letterDate: calendarDay(application.sentAt ?? undefined),
+    /** The Locations switch, or what tailoring decided, or Settings → "Locations on resumes". */
+    showLocations: showsRoleLocations(settings.roleLocations, application.showLocations),
+    /** The footer the resume prints: the Footer switch, or else Settings → "Resume footer" for the application's language. */
+    footer: footerFor(settings, application.language, application.showFooter) ? footerWhenOn : null,
+    /** The footer it would print with the Footer switch on, or null when the version in use has nothing to print. */
+    footerWhenOn,
+    /** The date on the footer: the one picked on the Resume tab, or else the letter's. */
+    signatureDate,
+    letterDate: sentDay,
   };
 }

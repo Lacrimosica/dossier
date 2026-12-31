@@ -1,8 +1,9 @@
 import type { Tone } from "@/generated/prisma/enums";
 import type { Match, Unit } from "@/lib/application-data";
 import { isParagraph } from "@/lib/letter-frame";
-import { sameName, type ProfileData } from "@/lib/profile";
-import { inEditorOrder, skillNamesIn } from "@/lib/skill-groups";
+import { resumeCourses, sameName, type ProfileData } from "@/lib/profile";
+import { inGroups, skillNamesIn } from "@/lib/skill-groups";
+import { isCourseUnit } from "@/lib/unit-text";
 import { TONES } from "@/lib/tones";
 
 // The first message on a new application: what was tailored (E7-6, SET-5).
@@ -37,7 +38,8 @@ export function tailoringSummary({
   role: string;
   match: Match;
   resume: Unit[];
-  letter: Unit[];
+  /** Null when the user chose not to have one written. */
+  letter: Unit[] | null;
   tone: Tone;
   note: string;
   /** Whether the tailored resume includes references, and why not when it doesn't. */
@@ -75,11 +77,16 @@ export function tailoringSummary({
     list.push(`Reworded your ${listOf(projects.map((entry) => entry.name || "untitled"))} ${projects.length === 1 ? "project" : "projects"} for this job`);
   }
 
+  const courses = resumeCourses(profile.courses).length;
+  const keptCourses = resume.filter((entry) => isCourseUnit(entry.id)).length;
+  if (courses > 0 && keptCourses === 0) list.push("Left out your courses, since none of them are about this job");
+  else if (keptCourses < courses) list.push(`Kept ${keptCourses} of your ${courses} courses, the ones that help with this job`);
+
   const publications = resume.filter((entry) => entry.id.startsWith("publication:")).length;
   if (publications > 0) list.push(`Kept your ${publications === 1 ? "publication" : `${publications} publications`} word for word`);
 
-  const skills = skillNamesIn(unit("skills")?.text ?? "");
-  const profileSkills = inEditorOrder(profile.skills).map((skill) => skill.name);
+  const skills = skillNamesIn(unit("skills")?.text ?? "", profile.skillGroups.map((group) => group.name));
+  const profileSkills = inGroups(profile.skills, profile.skillGroups).map((skill) => skill.name);
   const kept = profileSkills.filter((name) => skills.some((skill) => sameName(skill, name)));
   if (skills.length > 1 && !skills.every((skill, index) => kept[index] && sameName(skill, kept[index]))) {
     list.push(`Ordered your skills by what ${where} asks for`);
@@ -99,12 +106,12 @@ export function tailoringSummary({
     );
   }
 
-  if (letter.some(isParagraph)) list.push(`Wrote a ${TONES[tone].label.toLowerCase()} cover letter`);
+  if (letter?.some(isParagraph)) list.push(`Wrote a ${TONES[tone].label.toLowerCase()} cover letter`);
   const gaps = match.items.filter((item) => item.result === "gap").map((item) => `“${item.requirement}”`);
   if (gaps.length > 0) list.push(`Worth being ready to talk about ${listOf(gaps)}, since ${gaps.length === 1 ? "it isn't" : "they aren't"} in your profile`);
   if (note.trim()) list.push(`Took your note into account: “${note.trim()}”`);
 
-  const flagged = [...resume, ...letter].reduce((count, entry) => count + (entry.unverified?.length ?? 0), 0);
+  const flagged = [...resume, ...(letter ?? [])].reduce((count, entry) => count + (entry.unverified?.length ?? 0), 0);
   if (strict && flagged > 0) {
     list.push(`Marked ${flagged === 1 ? "one detail" : `${flagged} details`} to check (not in your profile or the posting)`);
   }
@@ -117,7 +124,7 @@ export function tailoringSummary({
 
   return showChanges
     ? { intro: `Here's what I tailored for ${where}:`, list, foot }
-    : { intro: `Your tailored resume and cover letter for ${where} are ready.`, list: [], foot };
+    : { intro: letter ? `Your tailored resume and cover letter for ${where} are ready.` : `Your tailored resume for ${where} is ready.`, list: [], foot };
 }
 
 /** The message as stored: intro, a bulleted list, the footnote. */

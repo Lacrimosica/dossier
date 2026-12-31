@@ -18,8 +18,15 @@ export const THEME_FIELDS = {
   headerStyle: true,
   sidebarStyle: true,
   dateStyle: true,
+  dateFormat: true,
+  periodDisplay: true,
   photoShape: true,
   photoPosition: true,
+  photoBackground: true,
+  courseColumns: true,
+  educationColumns: true,
+  markerStyle: true,
+  markerScope: true,
 } as const;
 
 const builtInOrder = new Map(BUILT_IN_THEMES.map((theme, index) => [theme.id, index]));

@@ -6,8 +6,9 @@ import {
   unitsSchema,
   type Match,
 } from "@/lib/application-data";
-import { dateSpan, demoLetterUnits, demoProfile, demoResumeUnits, LEVELS_BY_LABEL } from "@/lib/demo-profile";
-import { basicsFromFields, fieldsFromBasics } from "@/lib/profile";
+import { courseDates, dateSpan, demoLetterUnits, demoProfile, demoResumeUnits, LEVELS_BY_LABEL } from "@/lib/demo-profile";
+import { spokenLanguage } from "@/lib/languages";
+import { basicsFromFields, fieldsFromBasics, INTERESTS_KEY } from "@/lib/profile";
 import { advance, type StatusFields } from "@/lib/status";
 
 import sample from "./prototype-sample.json";
@@ -33,6 +34,7 @@ type Db = Pick<
   | "experience"
   | "project"
   | "education"
+  | "course"
   | "publication"
   | "reference"
   | "fact"
@@ -68,6 +70,7 @@ export async function hasUserData(db: Db): Promise<boolean> {
     db.experience.count(),
     db.project.count(),
     db.education.count(),
+    db.course.count(),
     db.publication.count(),
     db.reference.count(),
     db.fact.count(),
@@ -103,18 +106,22 @@ export async function seedDemo(
         await tx.experience.deleteMany();
         await tx.project.deleteMany();
         await tx.education.deleteMany();
+        await tx.course.deleteMany();
         await tx.publication.deleteMany();
         await tx.reference.deleteMany();
         await tx.fact.deleteMany();
       }
 
       // ── Profile ──
-      const { experience, projects, education, publications, skills, languages, references, facts } = sample.profile;
+      const { experience, projects, education, courses, publications, skills, languages, references, facts } = sample.profile;
       await tx.profileField.deleteMany();
       await tx.profileField.createMany({
-        data: Object.entries(fieldsFromBasics(demoProfile().basics)).flatMap(([key, value]) =>
-          value === null ? [] : [{ key, value }],
-        ),
+        data: [
+          ...Object.entries(fieldsFromBasics(demoProfile().basics)).flatMap(([key, value]) =>
+            value === null ? [] : [{ key, value }],
+          ),
+          { key: INTERESTS_KEY, value: sample.profile.interests.join("\n") },
+        ],
       });
 
       const skillIds = new Map<string, string>();
@@ -123,7 +130,7 @@ export async function seedDemo(
         skillIds.set(name, skill.id);
       }
       await tx.language.createMany({
-        data: languages.map(({ name, level }, sort) => ({ name, level: LEVELS_BY_LABEL.get(level)!, sort })),
+        data: languages.map(({ name, level }, sort) => ({ ...spokenLanguage(name), level: LEVELS_BY_LABEL.get(level)!, sort })),
       });
 
       const experienceIds = new Map<string, string>();
@@ -157,11 +164,18 @@ export async function seedDemo(
         projectIds.set(entry.id, created.id);
       }
       const educationIds = new Map<string, string>();
-      for (const [sort, { id, degree, school, notes, start, end }] of education.entries()) {
+      for (const [sort, { id, degree, school, location, notes, start, end }] of education.entries()) {
         const created = await tx.education.create({
-          data: { degree, school, notes, sort, ...dateSpan(start, end) },
+          data: { degree, school, location, notes, sort, ...dateSpan(start, end) },
         });
         educationIds.set(id, created.id);
+      }
+      const courseIds = new Map<string, string>();
+      for (const [sort, { id, name, provider, duration, link, notes, start, end }] of courses.entries()) {
+        const created = await tx.course.create({
+          data: { name, provider, duration, link, notes, sort, ...courseDates(start, end) },
+        });
+        courseIds.set(id, created.id);
       }
       const publicationIds = new Map<string, string>();
       for (const [sort, { id, citation, link }] of publications.entries()) {
@@ -285,6 +299,7 @@ export async function seedDemo(
         (id) => educationIds.get(id)!,
         (id) => projectIds.get(id)!,
         (id) => publicationIds.get(id)!,
+        (id) => courseIds.get(id)!,
       );
       const letterUnits = demoLetterUnits();
       const extract = ledgerly.extract;

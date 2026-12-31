@@ -10,10 +10,12 @@ import { cn } from "@/lib/cn";
 import { factTexts, filledBasics, REQUIRED_BASICS, type EntryOrder, type ProfileData } from "@/lib/profile";
 
 import { BasicsSection } from "./basics-section";
+import { CoursesSection } from "./courses-section";
 import { EducationSection } from "./education-section";
 import { ExperienceSection } from "./experience-section";
 import { FactsSection } from "./facts-section";
 import { ProjectsSection } from "./projects-section";
+import { ProfileChat } from "./profile-chat";
 import { PublicationsSection } from "./publications-section";
 import { ReferencesSection } from "./references-section";
 import { TrackSaveContext, useSaveTracker } from "@/components/save-tracker";
@@ -25,11 +27,33 @@ import { SECTIONS, sectionHref, type SectionId } from "./sections";
  * The guided profile editor (PRD §6.2). It keeps the whole profile in state,
  * so section counts update as you type; each section saves its own changes.
  */
-/** How experience, projects and education are ordered (E4-9), from Settings. */
-export type ProfileOrder = { experience: EntryOrder; projects: EntryOrder; education: EntryOrder };
+/** How experience, projects, education and courses are ordered (E4-9), from Settings. */
+export type ProfileOrder = { experience: EntryOrder; projects: EntryOrder; education: EntryOrder; courses: EntryOrder };
 
-export function ProfileEditor({ initial, section, order }: { initial: ProfileData; section: SectionId; order: ProfileOrder }) {
+export function ProfileEditor({
+  initial,
+  section,
+  order,
+  companiesKeptApart,
+  aiReady,
+  strict,
+  chatDraft = null,
+}: {
+  initial: ProfileData;
+  section: SectionId;
+  order: ProfileOrder;
+  /** Company spellings the user said are different companies (Settings → companiesKeptApart). */
+  companiesKeptApart: string[];
+  /** An AI provider is set up, for "Add with AI". */
+  aiReady: boolean;
+  /** Settings → "Never invent experience". */
+  strict: boolean;
+  /** Opens "Add with AI" at once with this message ready, from an application (.scratch/profile-backprop); "" opens it empty. */
+  chatDraft?: string | null;
+}) {
   const [profile, setProfile] = useState(initial);
+  // Goes up when "Add with AI" saves, so the section shows the profile as saved rather than what its fields held.
+  const [revision, setRevision] = useState(0);
   const saves = useSaveTracker();
 
   const index = SECTIONS.findIndex((entry) => entry.id === section);
@@ -39,10 +63,11 @@ export function ProfileEditor({ initial, section, order }: { initial: ProfileDat
 
   const counts: Record<SectionId, string> = {
     basics: `${filledBasics(profile.basics)}/${REQUIRED_BASICS.length}`,
-    skills: String(profile.skills.length + profile.languages.length),
+    skills: String(profile.skills.length + profile.languages.length + profile.interests.length),
     experience: String(profile.experience.length),
     projects: String(profile.projects.length),
     education: String(profile.education.length),
+    courses: String(profile.courses.length),
     publications: String(profile.publications.length),
     references: String(profile.references.length),
     facts: String(factTexts(profile.facts).length),
@@ -58,9 +83,10 @@ export function ProfileEditor({ initial, section, order }: { initial: ProfileDat
       />
     ),
     skills: <SkillsSection profile={profile} update={setProfile} />,
-    experience: <ExperienceSection profile={profile} update={setProfile} order={order.experience} />,
+    experience: <ExperienceSection profile={profile} update={setProfile} order={order.experience} keptApart={companiesKeptApart} />,
     projects: <ProjectsSection profile={profile} update={setProfile} order={order.projects} />,
     education: <EducationSection profile={profile} update={setProfile} order={order.education} />,
+    courses: <CoursesSection profile={profile} update={setProfile} order={order.courses} />,
     publications: <PublicationsSection profile={profile} update={setProfile} />,
     references: <ReferencesSection profile={profile} update={setProfile} />,
     facts: <FactsSection profile={profile} update={setProfile} />,
@@ -74,8 +100,21 @@ export function ProfileEditor({ initial, section, order }: { initial: ProfileDat
         actions={
           <>
             <SavedIndicator status={saves.status} savedAt={saves.savedAt} />
+            <ProfileChat
+              profile={profile}
+              aiReady={aiReady}
+              strict={strict}
+              draft={chatDraft}
+              onProfileChange={(saved) => {
+                setProfile(saved);
+                setRevision((current) => current + 1);
+              }}
+            />
             <Link href="/profile/import" className={buttonClassName("secondary")}>
               Import from a resume
+            </Link>
+            <Link href="/profile/review" className={buttonClassName("secondary")}>
+              Review my profile
             </Link>
             <Link href="/resume" className={buttonClassName("primary", "md", "hover:text-on-primary")}>
               See base resume →
@@ -117,7 +156,9 @@ export function ProfileEditor({ initial, section, order }: { initial: ProfileDat
             </p>
           </div>
 
-          {body[section]}
+          <div key={revision} className="contents">
+            {body[section]}
+          </div>
 
           <div className="flex items-center justify-between gap-3 pt-2">
             {previous ? (

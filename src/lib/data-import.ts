@@ -2,6 +2,8 @@ import "server-only";
 
 import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { encryptApiKey } from "@/lib/ai/api-key";
+import { levelRank } from "@/lib/language-data";
+import { spokenLanguage } from "@/lib/languages";
 import { EXPORT_FORMAT, EXPORT_SCHEMA_VERSION, EXPORT_SCHEMA_VERSIONS, exportSchema, INSTALL_SETTINGS, SECRET_SETTINGS, type DossierExport } from "@/lib/data-export";
 import { encryptSecret, JOB_SOURCE_KEY } from "@/lib/secrets";
 
@@ -102,12 +104,16 @@ export async function importExport(db: PrismaClient, data: DossierExport): Promi
       await tx.emailMessage.deleteMany();
       await tx.application.deleteMany();
       await tx.experience.deleteMany();
+      await tx.entryGroup.deleteMany();
       await tx.project.deleteMany();
       await tx.skill.deleteMany();
+      await tx.skillGroup.deleteMany();
+      await tx.skillTrack.deleteMany();
       await Promise.all([
         tx.profileField.deleteMany(),
         tx.language.deleteMany(),
         tx.education.deleteMany(),
+        tx.course.deleteMany(),
         tx.publication.deleteMany(),
         tx.reference.deleteMany(),
         tx.fact.deleteMany(),
@@ -117,9 +123,24 @@ export async function importExport(db: PrismaClient, data: DossierExport): Promi
 
       // In with the new.
       await tx.profileField.createMany({ data: profile.fields });
-      await tx.skill.createMany({ data: profile.skills });
-      await tx.language.createMany({ data: profile.languages });
-      await tx.experience.createMany({ data: profile.experience.map((entry) => omit(entry, "skillIds")) });
+      await tx.skillTrack.createMany({ data: profile.skillTracks });
+      // A group whose field isn't in the file, or a skill whose group isn't, goes without one.
+      const { skills, skillGroups } = importedSkillGroups(profile);
+      const trackIds = new Set(profile.skillTracks.map((track) => track.id));
+      await tx.skillGroup.createMany({
+        data: skillGroups.map((group) => ({ ...group, trackId: group.trackId !== null && trackIds.has(group.trackId) ? group.trackId : null })),
+      });
+      const skillGroupIds = new Set(skillGroups.map((group) => group.id));
+      await tx.skill.createMany({
+        data: skills.map((skill) => ({ ...skill, groupId: skill.groupId !== null && skillGroupIds.has(skill.groupId) ? skill.groupId : null })),
+      });
+      await tx.language.createMany({ data: importedLanguages(profile.languages) });
+      await tx.entryGroup.createMany({ data: profile.groups });
+      // A role whose group isn't in the file goes under the section's own heading.
+      const groupIds = new Set(profile.groups.map((group) => group.id));
+      await tx.experience.createMany({
+        data: profile.experience.map((entry) => ({ ...omit(entry, "skillIds"), groupId: entry.groupId !== null && groupIds.has(entry.groupId) ? entry.groupId : null })),
+      });
       await tx.experienceSkill.createMany({
         data: profile.experience.flatMap((entry) => entry.skillIds.map((skillId) => ({ experienceId: entry.id, skillId }))),
         skipDuplicates: true,
@@ -130,6 +151,7 @@ export async function importExport(db: PrismaClient, data: DossierExport): Promi
         skipDuplicates: true,
       });
       await tx.education.createMany({ data: profile.education });
+      await tx.course.createMany({ data: profile.courses });
       await tx.publication.createMany({ data: profile.publications });
       await tx.reference.createMany({ data: profile.references });
       await tx.fact.createMany({ data: profile.facts });
@@ -217,4 +239,51 @@ export async function importExport(db: PrismaClient, data: DossierExport): Promi
     // A big export takes longer than the default five seconds.
     { timeout: 120_000, maxWait: 10_000 },
   );
+}
+
+/**
+ * The file's languages by code: an older file's, saved by name, converted as
+ * at startup, so "English" and "Inglese" become one `en` with the better level
+ * (.scratch/language-codes).
+ */
+export function importedLanguages(languages: DossierExport["profile"]["languages"]): DossierExport["profile"]["languages"] {
+  const byCode = new Map<string, DossierExport["profile"]["languages"][number]>();
+  const kept: DossierExport["profile"]["languages"] = [];
+  for (const language of languages) {
+    const spoken = language.code ? { code: language.code, name: language.name } : spokenLanguage(language.name);
+    if (!spoken.code) {
+      kept.push({ ...language, ...spoken });
+      continue;
+    }
+    const twin = byCode.get(spoken.code);
+    if (!twin) {
+      const entry = { ...language, ...spoken };
+      byCode.set(spoken.code, entry);
+      kept.push(entry);
+    } else if (levelRank(language.level) < levelRank(twin.level)) {
+      twin.level = language.level;
+    }
+  }
+  return kept;
+}
+
+/**
+ * The file's skills and groups: a 1.11.0 file names each skill's group on the
+ * skill (#280), so each name becomes a group, in the order of its first skill.
+ */
+export function importedSkillGroups({ skills, skillGroups }: Pick<DossierExport["profile"], "skills" | "skillGroups">) {
+  const byName = new Map<string, DossierExport["profile"]["skillGroups"][number]>();
+  const nextSort = Math.max(-1, ...skillGroups.map((group) => group.sort)) + 1;
+  const groupIds = new Map<string, string>();
+  for (const skill of skills.toSorted((a, b) => a.sort - b.sort)) {
+    const name = skill.group?.trim();
+    if (!name || skill.groupId !== null) continue;
+    const group = byName.get(name) ?? { id: crypto.randomUUID(), name, sort: nextSort + byName.size, trackId: null, createdAt: skill.createdAt, updatedAt: skill.createdAt };
+    byName.set(name, group);
+    groupIds.set(skill.id, group.id);
+  }
+  return {
+    skills: skills.map((skill) => ({ ...omit(skill, "group"), groupId: groupIds.get(skill.id) ?? skill.groupId })),
+    skillGroups: [...skillGroups, ...byName.values()],
+  };
 }

@@ -32,6 +32,8 @@ const props: ResumeWorkspaceProps = {
   baseThemeId: "modern",
   paper: "A4",
   includeReferences: false,
+  footer: null,
+  showLocations: false,
   maxPages: 1,
   language: null,
 };

@@ -2,7 +2,9 @@ import "server-only";
 
 import type { Prisma, PrismaClient } from "@/generated/prisma/client";
 import { citationText } from "@/lib/citation";
-import { BASICS_FIELDS, sameName } from "@/lib/profile";
+import { findSpokenLanguage } from "@/lib/language-data";
+import { spokenLanguage } from "@/lib/languages";
+import { BASICS_FIELDS, INTERESTS_KEY, interestsFromValue, sameName } from "@/lib/profile";
 import type { ImportedProfile, ImportMode } from "@/lib/profile-import";
 import { settingsFromRows } from "@/lib/settings";
 import { saveSettings } from "@/lib/settings-data";
@@ -13,27 +15,31 @@ type Tx = Prisma.TransactionClient;
  * Applies an imported profile in one transaction (E4-10). Replace clears the
  * profile first. Merge lets the file win (decided 29 September 2026): its
  * basics overwrite the profile's, and an entry it shares with the profile
- * (the same role and company, project name, degree and school, citation, or
- * reference name) takes
+ * (the same role and company, project name, degree and school, course and
+ * provider, citation, or reference name) takes
  * what the file says; what the file leaves out is kept. Everything else is
- * added, first in a section ordered by hand, else by date.
+ * added, first in a section ordered by hand, else by date. In both modes, an
+ * entry the file has twice is merged the same way, so it's added once.
  */
 export async function applyImportedProfile(db: PrismaClient, profile: ImportedProfile, mode: ImportMode): Promise<void> {
   await db.$transaction(
     async (tx) => {
       if (mode === "replace") {
         await tx.experience.deleteMany();
+        // Imported roles come in without a group (.scratch/experience-groups).
+        await tx.entryGroup.deleteMany();
         await tx.project.deleteMany();
         await tx.education.deleteMany();
+        await tx.course.deleteMany();
         await tx.publication.deleteMany();
         await tx.reference.deleteMany();
         await tx.language.deleteMany();
         await tx.skill.deleteMany();
-        await tx.profileField.deleteMany({ where: { key: { in: [...BASICS_FIELDS] } } });
-        await saveSettings({ experienceOrder: "date", projectOrder: "date", educationOrder: "date" }, tx);
+        await tx.profileField.deleteMany({ where: { key: { in: [...BASICS_FIELDS, INTERESTS_KEY] } } });
+        await saveSettings({ experienceOrder: "date", projectOrder: "date", educationOrder: "date", courseOrder: "date" }, tx);
       }
       const order = settingsFromRows(
-        await tx.setting.findMany({ where: { key: { in: ["experienceOrder", "projectOrder", "educationOrder"] } } }),
+        await tx.setting.findMany({ where: { key: { in: ["experienceOrder", "projectOrder", "educationOrder", "courseOrder"] } } }),
       );
 
       for (const [key, value] of Object.entries(profile.basics)) {
@@ -42,38 +48,43 @@ export async function applyImportedProfile(db: PrismaClient, profile: ImportedPr
 
       const skillIds = await applySkills(tx, profile);
       await applyLanguages(tx, profile);
+      await applyInterests(tx, profile);
 
+      // Each section below adds what it creates to the list it matches against,
+      // so an entry the file has twice is merged with its first copy
+      // (.scratch/import-duplicates). Skill links are added with skipDuplicates,
+      // since the list doesn't know the ones an earlier copy brought.
       const nextExperienceSort = await sorter(tx, "experience", order.experienceOrder === "manual");
-      const roles = await tx.experience.findMany({ include: { skills: { select: { skillId: true } } } });
+      const roles = await tx.experience.findMany();
       for (const entry of profile.experience) {
         const { skills, ...fields } = withoutFlags(entry);
         const linked = skills.flatMap((name) => skillIds.get(name.toLowerCase()) ?? []);
         const match = roles.find((role) => sameName(role.role, entry.role) && sameName(role.company, entry.company));
         if (match) {
           await tx.experience.update({ where: { id: match.id }, data: filled(fields) });
-          const known = new Set(match.skills.map((link) => link.skillId));
-          await tx.experienceSkill.createMany({ data: linked.filter((id) => !known.has(id)).map((skillId) => ({ experienceId: match.id, skillId })) });
+          await tx.experienceSkill.createMany({ data: linked.map((skillId) => ({ experienceId: match.id, skillId })), skipDuplicates: true });
         } else {
-          await tx.experience.create({
+          const created = await tx.experience.create({
             data: { ...fields, sort: nextExperienceSort(), skills: { create: [...new Set(linked)].map((skillId) => ({ skillId })) } },
           });
+          roles.push(created);
         }
       }
 
       const nextProjectSort = await sorter(tx, "project", order.projectOrder === "manual");
-      const known = await tx.project.findMany({ include: { skills: { select: { skillId: true } } } });
+      const projects = await tx.project.findMany();
       for (const entry of profile.projects) {
         const { skills, ...fields } = withoutFlags(entry);
         const linked = skills.flatMap((name) => skillIds.get(name.toLowerCase()) ?? []);
-        const match = known.find((project) => sameName(project.name, entry.name));
+        const match = projects.find((project) => sameName(project.name, entry.name));
         if (match) {
           await tx.project.update({ where: { id: match.id }, data: filled(fields) });
-          const links = new Set(match.skills.map((link) => link.skillId));
-          await tx.projectSkill.createMany({ data: linked.filter((id) => !links.has(id)).map((skillId) => ({ projectId: match.id, skillId })) });
+          await tx.projectSkill.createMany({ data: linked.map((skillId) => ({ projectId: match.id, skillId })), skipDuplicates: true });
         } else {
-          await tx.project.create({
+          const created = await tx.project.create({
             data: { ...fields, sort: nextProjectSort(), skills: { create: [...new Set(linked)].map((skillId) => ({ skillId })) } },
           });
+          projects.push(created);
         }
       }
 
@@ -82,7 +93,15 @@ export async function applyImportedProfile(db: PrismaClient, profile: ImportedPr
       for (const fields of profile.education.map(withoutFlags)) {
         const match = degrees.find((degree) => sameName(degree.degree, fields.degree) && sameName(degree.school, fields.school));
         if (match) await tx.education.update({ where: { id: match.id }, data: filled(fields) });
-        else await tx.education.create({ data: { ...fields, sort: nextEducationSort() } });
+        else degrees.push(await tx.education.create({ data: { ...fields, sort: nextEducationSort() } }));
+      }
+
+      const nextCourseSort = await sorter(tx, "course", order.courseOrder === "manual");
+      const courses = await tx.course.findMany();
+      for (const fields of profile.courses.map(withoutFlags)) {
+        const match = courses.find((course) => sameName(course.name, fields.name) && sameName(course.provider, fields.provider));
+        if (match) await tx.course.update({ where: { id: match.id }, data: filled(fields) });
+        else courses.push(await tx.course.create({ data: { ...fields, sort: nextCourseSort() } }));
       }
 
       // Publications are in an order set by hand: the file's go after the ones there, in its order (#218).
@@ -92,7 +111,7 @@ export async function applyImportedProfile(db: PrismaClient, profile: ImportedPr
       for (const fields of profile.publications.map(withoutFlags)) {
         const match = publications.find((publication) => sameName(citationText(publication.citation), citationText(fields.citation)));
         if (match) await tx.publication.update({ where: { id: match.id }, data: filled({ link: fields.link }) });
-        else await tx.publication.create({ data: { ...fields, sort: publicationSort++ } });
+        else publications.push(await tx.publication.create({ data: { ...fields, sort: publicationSort++ } }));
       }
 
       const references = await tx.reference.findMany();
@@ -100,7 +119,7 @@ export async function applyImportedProfile(db: PrismaClient, profile: ImportedPr
       for (const fields of profile.references.map(withoutFlags)) {
         const match = references.find((reference) => sameName(reference.name, fields.name));
         if (match) await tx.reference.update({ where: { id: match.id }, data: filled(fields) });
-        else await tx.reference.create({ data: { ...fields, sort: referenceSort++ } });
+        else references.push(await tx.reference.create({ data: { ...fields, sort: referenceSort++ } }));
       }
     },
     { timeout: 30_000, maxWait: 10_000 },
@@ -122,21 +141,25 @@ async function applySkills(tx: Tx, profile: ImportedProfile): Promise<Map<string
 async function applyLanguages(tx: Tx, profile: ImportedProfile): Promise<void> {
   let sort = ((await tx.language.aggregate({ _max: { sort: true } }))._max.sort ?? -1) + 1;
   for (const { name, level, levelGiven } of profile.languages) {
-    const existing = await tx.language.findUnique({ where: { name } });
-    if (!existing) await tx.language.create({ data: { name, level, sort: sort++ } });
-    else if (levelGiven) await tx.language.update({ where: { id: existing.id }, data: { level } });
+    // "Italiano" from an Italian resume is the `it` already there (.scratch/language-codes).
+    const spoken = spokenLanguage(name);
+    const existing = await findSpokenLanguage(tx, spoken);
+    if (!existing) await tx.language.create({ data: { ...spoken, level, sort: sort++ } });
+    else await tx.language.update({ where: { id: existing.id }, data: { ...spoken, ...(levelGiven ? { level } : {}) } });
   }
 }
 
 /** Sort values for new entries: first in an order set by hand, else after the rest. */
-async function sorter(tx: Tx, section: "experience" | "project" | "education", manual: boolean): Promise<() => number> {
+export async function sorter(tx: Tx, section: "experience" | "project" | "education" | "course", manual: boolean): Promise<() => number> {
   const range = { _min: { sort: true }, _max: { sort: true } } as const;
   const { _min, _max } =
     section === "experience"
       ? await tx.experience.aggregate(range)
       : section === "project"
         ? await tx.project.aggregate(range)
-        : await tx.education.aggregate(range);
+        : section === "education"
+          ? await tx.education.aggregate(range)
+          : await tx.course.aggregate(range);
   let first = (_min.sort ?? 1) - 1;
   let last = (_max.sort ?? -1) + 1;
   return manual ? () => first-- : () => last++;
@@ -156,4 +179,12 @@ function filled<T extends Record<string, unknown>>(fields: T): Partial<T> {
   return Object.fromEntries(
     Object.entries(fields).filter(([key, value]) => (dates.includes(key) ? hasDates : typeof value === "string" ? value.trim() !== "" : true)),
   ) as Partial<T>;
+}
+
+/** The file's interests after the profile's, each once in any case. */
+async function applyInterests(tx: Tx, profile: ImportedProfile): Promise<void> {
+  if (profile.interests.length === 0) return;
+  const row = await tx.profileField.findUnique({ where: { key: INTERESTS_KEY } });
+  const value = interestsFromValue([row?.value ?? "", ...profile.interests].join("\n")).join("\n");
+  await tx.profileField.upsert({ where: { key: INTERESTS_KEY }, create: { key: INTERESTS_KEY, value }, update: { value } });
 }

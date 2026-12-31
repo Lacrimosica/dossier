@@ -7,17 +7,25 @@ import {
   AgentCandidateStatus,
   ApplicationOrigin,
   ApplicationStatus,
+  CourseColumns,
   ChatRole,
   DateStyle,
   Density,
   DocumentKind,
+  EducationColumns,
   FunnelStage,
+  GroupSection,
   HeaderStyle,
   HeadingStyle,
   LanguageLevel,
+  MarkerScope,
+  MarkerStyle,
+  PeriodDisplay,
+  PhotoBackground,
   PhotoPosition,
   PhotoShape,
   PostingSource,
+  ResumeDateFormat,
   SidebarStyle,
   StartupStatus,
   ThemeAlign,
@@ -40,10 +48,10 @@ import { appVersion } from "@/lib/version";
 // behind: they belong to the server or the mailbox, not the user's data.
 
 export const EXPORT_FORMAT = "dossier-export";
-/** Bump when the file's shape changes; imports refuse versions they don't know. 2 added Find jobs' postings and keys (E14-9), 3 projects (PRO-13) and the job agent (E16), 4 facts (PRO-14, APP-15), 5 publications (#218), the profile photo's theme and application options (#224) and Startups (#222), 6 the line about a role's company (#257), 7 skill groups (#280). */
-export const EXPORT_SCHEMA_VERSION = 7;
+/** Bump when the file's shape changes; imports refuse versions they don't know. 2 added Find jobs' postings and keys (E14-9), 3 projects (PRO-13) and the job agent (E16), 4 facts (PRO-14, APP-15), 5 publications (#218), the profile photo's theme and application options (#224) and Startups (#222), 6 courses & certificates, 7 language codes, 8 experience groups and career breaks, 9 skill groups and fields. The public releases counted on their own from 5: their 6 is the line about a role's company (#257) and their 7 skill groups as a name on each skill (#280), both read here too; 10 is where the two meet. */
+export const EXPORT_SCHEMA_VERSION = 10;
 /** The versions imports can read. */
-export const EXPORT_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7];
+export const EXPORT_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 /** The setting that holds the encrypted API key, which only this server can read. */
 const API_KEY_SETTING = "apiKeyEnc";
@@ -78,9 +86,14 @@ const optionalDate = date.nullable();
 const int = z.number().int();
 const text = z.string();
 
-// Groups came in version 7 (#280); older files have none.
-const skill = z.object({ id: text, name: text, sort: int, group: text.default(""), createdAt: date });
-const language = z.object({ id: text, name: text, level: z.enum(LanguageLevel), sort: int, createdAt: date });
+/** `groupId` is absent in files before version 9; `group` is a 1.11.0 file's, its group by name, which import turns into one (importedSkillGroups). */
+const skill = z.object({ id: text, name: text, sort: int, groupId: text.nullable().default(null), group: text.optional(), createdAt: date });
+/** A named set of skills, in at most one field (.scratch/skill-groups). */
+const skillGroup = z.object({ id: text, name: text, sort: int, trackId: text.nullable(), createdAt: date, updatedAt: date });
+/** What the screens call a field. */
+const skillTrack = z.object({ id: text, name: text, sort: int, createdAt: date, updatedAt: date });
+/** `code` is absent in files before version 7, which import by name (.scratch/language-codes). */
+const language = z.object({ id: text, code: text.nullable().default(null), name: text, level: z.enum(LanguageLevel), sort: int, createdAt: date });
 const span = {
   startYear: int.nullable(),
   startMonth: int.nullable(),
@@ -100,6 +113,19 @@ const experience = z.object({
   sort: int,
   /** The skills used in the role. */
   skillIds: z.array(text),
+  /** Its experience group; absent in files before version 8. */
+  groupId: text.nullable().default(null),
+  /** Absent in files before version 8. */
+  careerBreak: z.boolean().default(false),
+  createdAt: date,
+  updatedAt: date,
+});
+/** A named block of roles with a heading of its own (.scratch/experience-groups). */
+const entryGroup = z.object({
+  id: text,
+  section: z.enum(GroupSection),
+  name: text,
+  sort: int,
   createdAt: date,
   updatedAt: date,
 });
@@ -115,7 +141,35 @@ const project = z.object({
   createdAt: date,
   updatedAt: date,
 });
-const education = z.object({ id: text, degree: text, school: text, ...span, notes: text, sort: int, createdAt: date, updatedAt: date });
+const education = z.object({
+  id: text,
+  degree: text,
+  school: text,
+  /** Absent in exports made before degrees had a location (.scratch/education-locations). */
+  location: text.default(""),
+  ...span,
+  notes: text,
+  sort: int,
+  createdAt: date,
+  updatedAt: date,
+});
+/** A course, workshop or certificate: dates without "Present". */
+const course = z.object({
+  id: text,
+  name: text,
+  provider: text,
+  startYear: int.nullable(),
+  startMonth: int.nullable(),
+  endYear: int.nullable(),
+  endMonth: int.nullable(),
+  duration: text,
+  link: text,
+  notes: text,
+  onResumes: z.boolean(),
+  sort: int,
+  createdAt: date,
+  updatedAt: date,
+});
 /** A publication (#218): its citation as written, with **bold** and *italic*. */
 const publication = z.object({ id: text, citation: text, link: text, onResumes: z.boolean(), sort: int, createdAt: date, updatedAt: date });
 const reference = z.object({
@@ -145,9 +199,21 @@ const theme = z.object({
   headerStyle: z.enum(HeaderStyle).optional(),
   sidebarStyle: z.enum(SidebarStyle).optional(),
   dateStyle: z.enum(DateStyle).optional(),
+  /** Absent in files before themes had a date format and period. */
+  dateFormat: z.enum(ResumeDateFormat).optional(),
+  periodDisplay: z.enum(PeriodDisplay).optional(),
   /** Absent before 1.9.0 (#224). */
   photoShape: z.enum(PhotoShape).optional(),
   photoPosition: z.enum(PhotoPosition).optional(),
+  /** Absent in files before the photo's background (photo-background spec). */
+  photoBackground: z.enum(PhotoBackground).optional(),
+  /** Absent in files before courses could go in two columns. */
+  courseColumns: z.enum(CourseColumns).optional(),
+  /** Absent in files before degrees could go in two columns. */
+  educationColumns: z.enum(EducationColumns).optional(),
+  /** Absent in files before themes could mark blocks with a line or tint. */
+  markerStyle: z.enum(MarkerStyle).optional(),
+  markerScope: z.enum(MarkerScope).optional(),
   createdAt: date,
   updatedAt: date,
 });
@@ -183,7 +249,11 @@ const chatMessage = z.object({
   edits: z.unknown().nullable(),
   undone: z.boolean(),
   previousTone: z.enum(Tone).nullable(),
+  /** Since the chat could switch the documents' language; older files have none. */
+  previousLanguage: text.nullable().default(null),
   writtenWith: text.nullable(),
+  /** Since the profile backprop; older files have none. */
+  declined: z.boolean().default(false),
   createdAt: date,
 });
 const note = z.object({ id: text, body: text, createdAt: date, updatedAt: date });
@@ -214,6 +284,18 @@ const application = z.object({
   followThemeLayout: z.boolean(),
   /** Absent before 1.9.0, which follows the profile (#224). */
   showPhoto: z.boolean().nullable().optional(),
+  /** Absent in older files, which follow the setting. */
+  showLocations: z.boolean().nullable().optional(),
+  /** Absent in older files, which follow Settings → "Resume footer". */
+  showFooter: z.boolean().nullable().optional(),
+  /** Absent in older files, whose footers are dated the day they were sent. */
+  signatureDate: optionalDate.optional(),
+  /** Absent in older files, which follow tailoring's group order. */
+  profileGroupOrder: z.boolean().optional(),
+  /** Absent in older files, which keep each role's skills under it. */
+  companySkills: z.boolean().optional(),
+  /** Absent in older files, whose skills section is one paragraph. */
+  skillCategories: z.boolean().optional(),
   /** The job agent's (E16); absent in older files, which hold only the user's own. */
   origin: z.enum(ApplicationOrigin).optional(),
   agentScore: int.nullable().optional(),
@@ -322,17 +404,24 @@ const postingSearch = z.object({
 /** An export file as read back (E10-6). */
 export const exportSchema = z.object({
   format: z.literal(EXPORT_FORMAT),
-  schemaVersion: z.literal([1, 2, 3, 4, 5, 6, 7]),
+  schemaVersion: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
   appVersion: text,
   exportedAt: date,
   profile: z.object({
     fields: z.array(keyValue),
     skills: z.array(skill),
+    /** Absent in files before version 9. */
+    skillGroups: z.array(skillGroup).default([]),
+    skillTracks: z.array(skillTrack).default([]),
     languages: z.array(language),
     experience: z.array(experience),
+    /** Absent in files before version 8. */
+    groups: z.array(entryGroup).default([]),
     /** Absent in files before version 3. */
     projects: z.array(project).default([]),
     education: z.array(education),
+    /** Absent in files before version 6. */
+    courses: z.array(course).default([]),
     /** Absent in files before version 5. */
     publications: z.array(publication).default([]),
     references: z.array(reference),
@@ -376,13 +465,17 @@ export async function buildExport(
   { includeApiKey = false, now = new Date() }: { includeApiKey?: boolean; now?: Date } = {},
 ): Promise<DossierExport> {
   return db.$transaction(async (tx) => {
-    const [fields, skills, languages, experience, projects, education, publications, references, facts, themes, settings, applications, postings, searches, agentCandidates, startups, startupBlocks] = await Promise.all([
+    const [fields, skills, skillGroups, skillTracks, languages, experience, groups, projects, education, courses, publications, references, facts, themes, settings, applications, postings, searches, agentCandidates, startups, startupBlocks] = await Promise.all([
       tx.profileField.findMany({ select: { key: true, value: true }, orderBy: { key: "asc" } }),
-      tx.skill.findMany({ select: { id: true, name: true, sort: true, group: true, createdAt: true }, orderBy: { createdAt: "asc" } }),
-      tx.language.findMany({ select: { id: true, name: true, level: true, sort: true, createdAt: true }, orderBy: { createdAt: "asc" } }),
+      tx.skill.findMany({ select: { id: true, name: true, sort: true, groupId: true, createdAt: true }, orderBy: { createdAt: "asc" } }),
+      tx.skillGroup.findMany({ orderBy: [{ sort: "asc" }, { createdAt: "asc" }] }),
+      tx.skillTrack.findMany({ orderBy: [{ sort: "asc" }, { createdAt: "asc" }] }),
+      tx.language.findMany({ select: { id: true, code: true, name: true, level: true, sort: true, createdAt: true }, orderBy: { createdAt: "asc" } }),
       tx.experience.findMany({ include: { skills: { select: { skillId: true } } }, orderBy: { createdAt: "asc" } }),
+      tx.entryGroup.findMany({ orderBy: [{ sort: "asc" }, { createdAt: "asc" }] }),
       tx.project.findMany({ include: { skills: { select: { skillId: true } } }, orderBy: { createdAt: "asc" } }),
       tx.education.findMany({ orderBy: { createdAt: "asc" } }),
+      tx.course.findMany({ orderBy: { createdAt: "asc" } }),
       tx.publication.findMany({ orderBy: [{ sort: "asc" }, { createdAt: "asc" }] }),
       tx.reference.findMany({ orderBy: { createdAt: "asc" } }),
       tx.fact.findMany({ where: { applicationId: null }, omit: { applicationId: true }, orderBy: [{ sort: "asc" }, { createdAt: "asc" }] }),
@@ -436,10 +529,14 @@ export async function buildExport(
       profile: {
         fields,
         skills,
+        skillGroups,
+        skillTracks,
         languages,
         experience: experience.map(({ skills: links, ...entry }) => ({ ...entry, skillIds: links.map((link) => link.skillId) })),
+        groups,
         projects: projects.map(({ skills: links, ...entry }) => ({ ...entry, skillIds: links.map((link) => link.skillId) })),
         education,
+        courses,
         publications,
         references,
         facts,

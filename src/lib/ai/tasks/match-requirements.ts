@@ -1,7 +1,8 @@
 import { z } from "zod";
 
 import { matchSchema, type Extracted, type Match } from "@/lib/application-data";
-import { experienceMonths, formatMonthYear, languageLevelLabel, sameName, type ProfileData } from "@/lib/profile";
+import { isSpokenLanguage } from "@/lib/languages";
+import { experienceMonths, formatMonthYear, languageLevelLabel, type ProfileData } from "@/lib/profile";
 
 import { system, UNTRUSTED_POSTING, type Task } from "./prompt-parts";
 
@@ -77,13 +78,15 @@ function classify(
   const base = { requirement: requirement.text, skill: null, experienceIds: [] as string[], note: null };
 
   if (requirement.kind === "years") {
-    const dated = profile.experience.filter((entry) => entry.startYear !== null);
+    // A career break isn't experience (.scratch/experience-groups).
+    const jobs = profile.experience.filter((entry) => !entry.careerBreak);
+    const dated = jobs.filter((entry) => entry.startYear !== null);
     if (dated.length === 0) return { ...base, result: "gap", note: "Add your experience to check this" };
     const first = dated.reduce(
       (earliest, entry) => (entry.startYear! * 12 + (entry.startMonth ?? 1) < earliest.startYear! * 12 + (earliest.startMonth ?? 1) ? entry : earliest),
       dated[0],
     );
-    const count = profile.experience.length;
+    const count = jobs.length;
     const roles = `${count} ${count === 1 ? "role" : "roles"} in your profile, since ${formatMonthYear(first.startYear, first.startMonth)}`;
     const years = Math.floor(experienceMonths(profile, today) / 12);
     return years >= (requirement.years ?? 0)
@@ -91,9 +94,10 @@ function classify(
       : { ...base, result: "gap", note: `${roles} (about ${years} ${years === 1 ? "year" : "years"})` };
   }
 
-  // Names must be the profile's own: a model can't add a skill by misspelling one.
+  // Names must be the profile's own: a model can't add a skill by misspelling one. A language
+  // goes by its code, so "Italian" in the posting is the profile's "Italiano" (.scratch/language-codes).
   const language = profile.languages.find(
-    (entry) => (mapped?.language && sameName(entry.name, mapped.language)) || (requirement.language && sameName(entry.name, requirement.language)),
+    (entry) => (mapped?.language && isSpokenLanguage(entry, mapped.language)) || (requirement.language && isSpokenLanguage(entry, requirement.language)),
   );
   if (requirement.kind === "language" || (language && !mapped?.skill)) {
     return language
@@ -119,7 +123,7 @@ function classify(
         result: "covered",
         skill: skill.name,
         experienceIds: roles.map((entry) => entry.id),
-        note: `Used at ${[...new Set(roles.map((entry) => entry.company || entry.role))].join(", ")}`,
+        note: `Used at ${[...new Set(roles.map((entry) => (entry.careerBreak ? entry.role.trim() || "your career break" : entry.company || entry.role)))].join(", ")}`,
       }
     : { ...base, result: "partial", skill: skill.name, note: "In your skills, but not linked to a role yet" };
 }

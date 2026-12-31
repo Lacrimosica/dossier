@@ -26,6 +26,12 @@ describe("resolveTheme", () => {
     expect(resolveTheme({ ...classic, layout: "SPLIT" })).toMatchObject({ split: true, centered: false });
   });
 
+  it("puts nothing behind the photo as taken, and white or a tint behind its cutout (photo-background spec)", () => {
+    expect(BUILT_IN_THEMES.every((entry) => resolveTheme(entry).photo.background === null)).toBe(true);
+    expect(resolveTheme({ ...theme("editorial"), photoBackground: "WHITE" }).photo.background).toBe("WHITE");
+    expect(resolveTheme({ ...theme("editorial"), photoBackground: "TINT" }).photo.background).toBe("TINT");
+  });
+
   it("lets a layout override the theme's", () => {
     expect(resolveTheme(theme("modern"), "SINGLE").split).toBe(false);
     expect(resolveTheme(theme("editorial"), "SPLIT").split).toBe(true);
@@ -37,6 +43,8 @@ describe("resolveTheme", () => {
     expect(resolveTheme(theme("atlas"))).toMatchObject({ banner: true, timeline: true, centered: true });
     expect(resolveTheme(theme("console")).heading.marker).toBe("band");
     expect(resolveTheme(theme("signal")).heading.marker).toBe("bar");
+    expect(resolveTheme(theme("brief"))).toMatchObject({ boldHeader: true, stacked: true, contactSeparator: " | ", name: { size: 30, weight: 700 } });
+    expect(resolveTheme(theme("brief")).heading).toMatchObject({ uppercase: true, rule: true, weight: 700 });
     // A tint only shows on a sidebar.
     expect(resolveTheme(theme("studio"), "SINGLE")).toMatchObject({ split: false, sidebarEnd: false, tintedSidebar: false });
   });

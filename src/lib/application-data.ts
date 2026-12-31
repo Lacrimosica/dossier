@@ -8,7 +8,7 @@ import { DocumentKind } from "@/generated/prisma/enums";
 
 /**
  * A part of a tailored document that can be edited, regenerated or refined
- * on its own (APP-4). Ids are stable: "summary", "skills", "languages",
+ * on its own (APP-4). Ids are stable: "headline", "summary", "skills", "languages", "interests",
  * "experience:<experience id>", "education:<education id>" in a resume, and
  * "paragraph:1", "paragraph:2"… and "sign-off" in a cover letter.
  */
@@ -22,8 +22,32 @@ export const unitSchema = z.object({
    * profile or the posting, shown as "check this" (E8-3). Absent when fine.
    */
   unverified: z.array(z.string()).optional(),
+  /**
+   * A role's or project's skills on this resume, changed from the chat or by
+   * hand. Absent, the resume shows the profile entry's skills (`unitSkills`).
+   */
+  skills: z.array(z.string()).optional(),
+  /**
+   * A role's title or a degree's name on this resume, changed from the chat,
+   * e.g. translated into the resume's language. Absent, the resume shows the
+   * profile entry's (`unitTitle`).
+   */
+  title: z.string().optional(),
+  /**
+   * A place on this resume, changed from the chat, e.g. translated: a role's
+   * or degree's location, or on the headline unit the "City, Country" under
+   * the name. Absent, the resume shows the profile's (`unitPlace`).
+   */
+  place: z.string().optional(),
 });
 export type Unit = z.infer<typeof unitSchema>;
+
+/**
+ * The line under the name on a tailored resume, written for the job
+ * (.scratch/tailored-headline). A resume without it (a version saved before)
+ * shows the profile's headline.
+ */
+export const HEADLINE_UNIT = "headline";
 
 /** The cover letter's closing line ("Warm regards,"), kept as a unit so it can be edited. */
 export const SIGN_OFF_UNIT = "sign-off";
@@ -147,6 +171,15 @@ export const unitEditSchema = z.object({
   unverified: z.array(z.string()).optional(),
   /** The fact guard's hints on the text it replaced, which Undo brings back. */
   previousUnverified: z.array(z.string()).optional(),
+  /** A role's or project's new skills, when the edit changed them, and the ones they replaced. */
+  skills: z.array(z.string()).optional(),
+  previousSkills: z.array(z.string()).optional(),
+  /** A role's or degree's new title, when the edit changed it, and the one it replaced. */
+  title: z.string().optional(),
+  previousTitle: z.string().optional(),
+  /** A new place (`Unit.place`), when the edit changed it, and the one it replaced. */
+  place: z.string().optional(),
+  previousPlace: z.string().optional(),
 });
 
 /**
@@ -167,6 +200,15 @@ export const trimmedSchema = z.array(
   ]),
 );
 export type Trimmed = z.infer<typeof trimmedSchema>;
+
+/** What's still left out once a resume reads `units`: parts and bullets it has again are no longer left out. */
+export function stillLeftOut(trimmed: Trimmed, units: readonly Unit[]): Trimmed {
+  return trimmed.filter((cut) =>
+    cut.kind === "unit"
+      ? !units.some((unit) => unit.id === cut.unit.id)
+      : !cut.lines.every((line) => units.find((unit) => unit.id === cut.unitId)?.text.includes(line)),
+  );
+}
 
 /** ChatMessage.edits */
 export const editsSchema = z.array(unitEditSchema);

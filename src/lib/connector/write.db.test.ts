@@ -1,6 +1,7 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { demoProfile } from "@/lib/demo-profile";
+import { loadProfile } from "@/lib/profile-data";
 import { saveSettings } from "@/lib/settings-data";
 import { createTestClient, resetDatabase } from "@/test/db";
 
@@ -16,7 +17,7 @@ vi.mock("@/lib/prisma", async () => {
 });
 vi.mock("@/lib/profile-data", async () => {
   const { demoProfile } = await import("@/lib/demo-profile");
-  return { loadProfile: async () => demoProfile() };
+  return { loadProfile: vi.fn(async () => demoProfile()) };
 });
 // Trimming renders PDFs; here nothing needs cutting.
 vi.mock("@/lib/page-limit", async (importOriginal) => ({
@@ -34,14 +35,18 @@ const written = (overrides: Partial<WrittenApplication> = {}): WrittenApplicatio
   postingId: null,
   details: { company: "Acme", role: "Senior Product Designer", location: "Berlin", mode: "Hybrid", salary: "", deadline: null, language: "English" },
   resume: {
+    headline: "",
     summary: "Designer who ships calm, clear products.",
     roles: [
       { id: role.id, bullets: ["Led the redesign of the payments flow"] },
       { id: "made-up", bullets: ["Invented role"] },
     ],
+    groupOrder: [],
+    groupNames: [],
     projects: [],
     skills: [profile.skills[0].name, "Not a skill of theirs"],
     education: [],
+    courses: [],
   },
   letter: {
     recipient: "Acme · Hiring team\nBerlin",
@@ -89,6 +94,58 @@ describe("an application written in Claude chat (#221)", () => {
     expect(letter.find((unit) => unit.id === "paragraph:1")?.text).toBe("I'd like to help Acme design its product.");
     expect(letter.find((unit) => unit.id === "paragraph:2")?.text).toBe("Let's talk.");
     expect(letter.some((unit) => unit.id === "sender")).toBe(true);
+  });
+
+  it("keeps only the courses Claude chose, by the profile's own ids", async () => {
+    const resume = { ...written().resume, courses: [{ id: "c2", notes: "Microcopy" }, { id: "made-up", notes: "Invented" }] };
+    const { applicationId } = await saveWrittenApplication(written({ resume }));
+    const document = await prisma().document.findFirstOrThrow({ where: { applicationId, kind: "RESUME" } });
+    const units = document.units as { id: string; text: string }[];
+    expect(units.filter((unit) => unit.id.startsWith("course:"))).toEqual([{ id: "course:c2", label: "UX Writing Workshop", text: "Microcopy" }]);
+  });
+
+  it("lays out the roles group by group in Claude's order (.scratch/experience-groups)", async () => {
+    const [e1, e2, e3] = profile.experience;
+    vi.mocked(loadProfile).mockResolvedValueOnce({
+      ...profile,
+      skillGroups: [],
+      skillTracks: [],
+      experienceGroups: [{ id: "tech", name: "Tech" }, { id: "nonprofit", name: "Non-profit" }],
+      experience: [{ ...e1, groupId: "tech" }, { ...e2, groupId: "nonprofit" }, { ...e3, groupId: "tech" }],
+    });
+    const { applicationId } = await saveWrittenApplication(written({ resume: { ...written().resume, groupOrder: ["nonprofit"] } }));
+    const document = await prisma().document.findFirstOrThrow({ where: { applicationId, kind: "RESUME" } });
+    const roles = (document.units as { id: string }[]).filter((unit) => unit.id.startsWith("experience:")).map((unit) => unit.id);
+    expect(roles).toEqual([`experience:${e2.id}`, `experience:${e1.id}`, `experience:${e3.id}`]);
+  });
+
+  it("prints a line per skill group from the start, and one list without groups (#280)", async () => {
+    const names = profile.skills.slice(0, 2).map((skill) => skill.name);
+    const resume = { ...written().resume, roles: [], skills: names };
+    const saved = async () => {
+      const { applicationId } = await saveWrittenApplication(written({ resume }));
+      return prisma().application.findUniqueOrThrow({ where: { id: applicationId }, include: { documents: { where: { kind: "RESUME" } } } });
+    };
+    expect(await saved()).toMatchObject({ skillCategories: false });
+
+    vi.mocked(loadProfile).mockResolvedValueOnce({
+      ...profile,
+      skillGroups: [{ id: "tools", name: "Tools", trackId: null }],
+      skills: profile.skills.map((skill) => (skill.name === names[1] ? { ...skill, groupId: "tools" } : skill)),
+    });
+    const application = await saved();
+    expect(application.skillCategories).toBe(true);
+    expect((application.documents[0].units as { id: string; text: string }[]).find((unit) => unit.id === "skills")?.text).toBe(`Tools: ${names[1]}\n${names[0]}`);
+  });
+
+  it("stores Claude's headline, or the profile's when Claude gives none (.scratch/tailored-headline)", async () => {
+    const headline = async (text: string) => {
+      const { applicationId } = await saveWrittenApplication(written({ resume: { ...written().resume, headline: text } }));
+      const document = await prisma().document.findFirstOrThrow({ where: { applicationId, kind: "RESUME" } });
+      return (document.units as { id: string; text: string }[]).find((unit) => unit.id === "headline")?.text;
+    };
+    expect(await headline("Product Designer · Payments")).toBe("Product Designer · Payments");
+    expect(await headline("")).toBe(profile.basics.headline);
   });
 
   it("marks names and numbers the profile and posting don't back when Never invent experience is on", async () => {

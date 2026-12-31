@@ -35,11 +35,42 @@ model Skill {
   /// Unique ignoring case ("Figma" and "figma" are the same skill).
   name        String            @unique @db.Citext
   sort        Int               @default(0)
-  /// The group it's printed under on resumes ("Technical SEO"); empty for none (#280).
-  group       String            @default("")
+  /// Its one group, if any. Deleting a group leaves its skills without one.
+  groupId     String?
+  group       SkillGroup?       @relation(fields: [groupId], references: [id], onDelete: SetNull)
   experiences ExperienceSkill[]
   projects    ProjectSkill[]
   createdAt   DateTime          @default(now())
+
+  @@index([groupId])
+}
+
+/// A named set of skills, e.g. "Backend" (.scratch/skill-groups). Not an
+/// EntryGroup: it has a field, and on a resume it's a label on a line, not a
+/// heading over entries.
+model SkillGroup {
+  id        String      @id @default(cuid())
+  name      String      @default("")
+  sort      Int         @default(0)
+  /// Its one field, if any. Deleting a field leaves its groups without one.
+  trackId   String?
+  track     SkillTrack? @relation(fields: [trackId], references: [id], onDelete: SetNull)
+  skills    Skill[]
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  @@index([trackId])
+}
+
+/// What the screens call a "field", e.g. "Tech" or "Ristorazione": a label on
+/// skill groups that only filters the list. It never reaches a resume or the AI.
+model SkillTrack {
+  id        String       @id @default(cuid())
+  name      String       @default("")
+  sort      Int          @default(0)
+  groups    SkillGroup[]
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
 }
 
 enum LanguageLevel {
@@ -54,8 +85,11 @@ enum LanguageLevel {
 
 model Language {
   id        String        @id @default(cuid())
-  /// Unique ignoring case; adding an existing language updates its level (PRO-4).
-  name      String        @unique @db.Citext
+  /// A BCP 47 language subtag ("en", "fa"), or null for one added as written
+  /// (.scratch/language-codes). Adding an existing language updates its level (PRO-4).
+  code      String?       @unique
+  /// The English name for a language with a code; as written otherwise.
+  name      String        @db.Citext
   level     LanguageLevel
   sort      Int           @default(0)
   createdAt DateTime      @default(now())
@@ -63,24 +97,51 @@ model Language {
 
 /// A role. Dates are month and year; `current` means "Present" (no end date).
 model Experience {
-  id         String            @id @default(cuid())
-  role       String            @default("")
-  company    String            @default("")
-  location   String            @default("")
+  id          String            @id @default(cuid())
+  role        String            @default("")
+  company     String            @default("")
+  location    String            @default("")
   /// One line about the company or the role, under its title on resumes as written (#257).
-  descriptor String            @default("")
-  startYear  Int?
+  descriptor  String            @default("")
+  startYear   Int?
   /// 1–12, or null when only the year is known.
-  startMonth Int?
-  endYear    Int?
-  endMonth   Int?
-  current    Boolean           @default(false)
+  startMonth  Int?
+  endYear     Int?
+  endMonth    Int?
+  current     Boolean           @default(false)
+  /// A career break rather than a job: no company, never counted as experience,
+  /// kept on every resume where it happened (.scratch/experience-groups).
+  careerBreak Boolean           @default(false)
   /// One point per line.
-  bullets    String            @default("")
-  sort       Int               @default(0)
-  skills     ExperienceSkill[]
-  createdAt  DateTime          @default(now())
-  updatedAt  DateTime          @updatedAt
+  bullets     String            @default("")
+  sort        Int               @default(0)
+  /// The group whose heading it goes under (.scratch/experience-groups); null for the section's own heading.
+  groupId     String?
+  group       EntryGroup?       @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  skills      ExperienceSkill[]
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+
+  @@index([groupId])
+}
+
+/// Which profile section a group belongs to.
+enum GroupSection {
+  EXPERIENCE
+}
+
+/// A named block of entries within one section, with a heading of its own on
+/// resumes, e.g. "Esperienze nel terzo settore" next to "Esperienze
+/// professionali" (.scratch/experience-groups). Deleting a group leaves its
+/// entries without one.
+model EntryGroup {
+  id         String       @id @default(cuid())
+  section    GroupSection
+  name       String       @default("")
+  sort       Int          @default(0)
+  experience Experience[]
+  createdAt  DateTime     @default(now())
+  updatedAt  DateTime     @updatedAt
 }
 
 /// A skill used in a role (PRO-6). Deleting either side removes the link (PRO-3).
@@ -124,17 +185,45 @@ model ProjectSkill {
   @@index([skillId])
 }
 
-/// A degree, course or certificate. Dates work as in Experience.
+/// A degree or longer programme. Dates work as in Experience. Shorter courses
+/// and certificates are Courses.
 model Education {
   id         String   @id @default(cuid())
   degree     String   @default("")
   school     String   @default("")
+  /// Where it was, as for a role: "Bologna, Italy" (.scratch/education-locations).
+  location   String   @default("")
   startYear  Int?
   startMonth Int?
   endYear    Int?
   endMonth   Int?
   current    Boolean  @default(false)
   notes      String   @default("")
+  sort       Int      @default(0)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+/// A course, workshop, bootcamp or certificate: anything shorter or less
+/// formal than a degree. A single month when it took a day or a few
+/// weekends; an end only when it ran longer. No "current": one under way just
+/// has no end yet.
+model Course {
+  id         String   @id @default(cuid())
+  name       String   @default("")
+  /// Who ran it: a school, studio, trainer, platform or meetup.
+  provider   String   @default("")
+  startYear  Int?
+  startMonth Int?
+  endYear    Int?
+  endMonth   Int?
+  /// How long it took, in the user's words: "3 weekend sessions", "16 hours".
+  duration   String   @default("")
+  /// A certificate or the course's page.
+  link       String   @default("")
+  notes      String   @default("")
+  /// "Show on resumes": off keeps it in the profile but off every resume.
+  onResumes  Boolean  @default(true)
   sort       Int      @default(0)
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
@@ -232,12 +321,16 @@ enum HeadingStyle {
   BAR
   /// Small caps on a pale band of the accent.
   BAND
+  /// Bold capitals, underlined.
+  CAPS_RULE
 }
 
 /// The name, headline and contact details: on the page, or on a block of the accent.
 enum HeaderStyle {
   PLAIN
   BANNER
+  /// The name in bold over the contacts in ink, split by bars, without the headline.
+  BOLD
 }
 
 /// The sidebar of sidebar layouts: on the page, or on a pale tint of the accent.
@@ -247,9 +340,57 @@ enum SidebarStyle {
 }
 
 /// A role's or degree's dates: on its title line, or in a column before it.
+/// STACKED puts the company or school and the dates on the first line, and
+/// the title and place under it in italics.
 enum DateStyle {
   INLINE
   TIMELINE
+  STACKED
+}
+
+/// How a resume writes a role's or degree's month and year: "Mar 2021",
+/// "03/2021", or the year alone. Not DateFormat, which is for whole dates.
+enum ResumeDateFormat {
+  MONTH_YEAR
+  NUMERIC
+  YEAR
+}
+
+/// What a role's period shows on a resume: its dates, how long it lasted
+/// ("2 yrs 3 mths"), or both. Degrees, projects and courses keep their dates.
+enum PeriodDisplay {
+  DATES
+  LENGTH
+  BOTH
+}
+
+/// Courses & certificates on a resume: one under another, or side by side in
+/// two columns, since each is only a line or two.
+enum CourseColumns {
+  ONE
+  TWO
+}
+
+/// Degrees on a resume: one under another, or side by side in two columns.
+enum EducationColumns {
+  ONE
+  TWO
+}
+
+/// How a resume shows where a block of content starts and ends: not at all,
+/// with a thin line down its side, or on a pale tint of the accent.
+enum MarkerStyle {
+  NONE
+  LINE
+  TINT
+}
+
+/// The blocks a theme's marker goes on: companies with several roles, every
+/// company, or each whole section from its title down.
+enum MarkerScope {
+  MULTI_ROLE
+  COMPANIES
+  SECTIONS
 }
 
 /// The profile photo's shape on a resume (#224). The square shapes show the middle of its 3:4 crop.
@@ -258,6 +399,15 @@ enum PhotoShape {
   ROUNDED
   SQUARE
   PORTRAIT
+}
+
+/// What a resume shows behind the profile photo (photo-background spec): the
+/// photo as taken, or its cutout on white or a pale tint of the accent. Without
+/// a cutout, the photo is shown as taken whatever the theme says.
+enum PhotoBackground {
+  ORIGINAL
+  WHITE
+  TINT
 }
 
 /// Where a resume shows the profile photo (#224). SIDEBAR needs a sidebar
@@ -279,25 +429,32 @@ enum Density {
 /// ("editorial") and are read-only: the app never edits them, the seed keeps
 /// them in sync, and a trigger stops them from being deleted.
 model Theme {
-  id            String        @id @default(cuid())
-  builtIn       Boolean       @default(false)
-  name          String
-  headFont      ThemeFont
-  bodyFont      ThemeFont
+  id               String           @id @default(cuid())
+  builtIn          Boolean          @default(false)
+  name             String
+  headFont         ThemeFont
+  bodyFont         ThemeFont
   /// "#rrggbb"
-  accent        String
-  layout        ThemeLayout   @default(SINGLE)
-  align         ThemeAlign    @default(LEFT)
-  headingStyle  HeadingStyle  @default(PLAIN)
-  density       Density       @default(REGULAR)
-  headerStyle   HeaderStyle   @default(PLAIN)
-  sidebarStyle  SidebarStyle  @default(PLAIN)
-  dateStyle     DateStyle     @default(INLINE)
-  photoShape    PhotoShape    @default(CIRCLE)
-  photoPosition PhotoPosition @default(HEADER_END)
-  documents     Document[]
-  createdAt     DateTime      @default(now())
-  updatedAt     DateTime      @updatedAt
+  accent           String
+  layout           ThemeLayout      @default(SINGLE)
+  align            ThemeAlign       @default(LEFT)
+  headingStyle     HeadingStyle     @default(PLAIN)
+  density          Density          @default(REGULAR)
+  headerStyle      HeaderStyle      @default(PLAIN)
+  sidebarStyle     SidebarStyle     @default(PLAIN)
+  dateStyle        DateStyle        @default(INLINE)
+  dateFormat       ResumeDateFormat @default(MONTH_YEAR)
+  periodDisplay    PeriodDisplay    @default(DATES)
+  photoShape       PhotoShape       @default(CIRCLE)
+  photoPosition    PhotoPosition    @default(HEADER_END)
+  photoBackground  PhotoBackground  @default(ORIGINAL)
+  courseColumns    CourseColumns    @default(ONE)
+  educationColumns EducationColumns @default(ONE)
+  markerStyle      MarkerStyle      @default(NONE)
+  markerScope      MarkerScope      @default(SECTIONS)
+  documents        Document[]
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
 }
 
 enum AiProvider {
@@ -433,6 +590,27 @@ model Application {
   /// Whether the tailored resume shows the profile photo; null follows the
   /// profile's "Show on resumes" (#224).
   showPhoto           Boolean?
+  /// Whether the tailored resume shows where each role was; null follows
+  /// Settings → "Work locations on resumes". Written when tailoring decided
+  /// it from the posting.
+  showLocations       Boolean?
+  /// Whether the tailored resume prints the footer (privacy clause, place,
+  /// date, signature); null follows Settings → "Resume footer".
+  showFooter          Boolean?
+  /// The date the footer is signed with, picked on the Resume tab; null is
+  /// the day the application was sent, or today until then.
+  signatureDate       DateTime?         @db.Date
+  /// The tailored resume's experience groups in the profile's order, not the
+  /// order tailoring or the editor gave its roles (.scratch/experience-groups).
+  profileGroupOrder   Boolean           @default(false)
+  /// A promotion's skills on one line after its last role, not under each
+  /// role, so the skills don't come between the points and the earlier
+  /// titles (.scratch/experience-groups).
+  companySkills       Boolean           @default(false)
+  /// The skills section one line per category, each led by its label
+  /// ("Backend: TypeScript, NestJS"), as the person or the Refine chat wrote
+  /// it, rather than run together into one paragraph.
+  skillCategories     Boolean           @default(false)
   archivedAt          DateTime?
   /// The Gmail thread the application was sent in, when it went out through Gmail (E15-2).
   emailThreadId       String?
@@ -522,6 +700,10 @@ enum VersionCause {
   BEFORE_RESTORE
   /// An earlier version brought back.
   RESTORED
+  /// Saved just before taking parts from another application's resume, so nothing is lost.
+  BEFORE_MERGE
+  /// Took parts from another application's resume (.scratch/resume-compare).
+  MERGED
 }
 
 /// A tailored document's units as they were at one point (E8-10).
@@ -545,21 +727,25 @@ enum ChatRole {
 
 /// A message in an application's "Refine with AI" panel (APP-7).
 model ChatMessage {
-  id            String      @id @default(cuid())
-  applicationId String
-  application   Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
-  role          ChatRole
-  text          String
+  id               String      @id @default(cuid())
+  applicationId    String
+  application      Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  role             ChatRole
+  text             String
   /// The unit the message is about ("About: Summary"), if any.
-  targetUnit    String?
+  targetUnit       String?
   /// Unit changes it made, with the previous text for Undo (editsSchema).
-  edits         Json?
-  undone        Boolean     @default(false)
+  edits            Json?
+  undone           Boolean     @default(false)
   /// The letter's tone before this message changed it, for Undo; null when it didn't.
-  previousTone  Tone?
+  previousTone     Tone?
+  /// The documents' language before this message switched it (the application's `language`), for Undo; null when it didn't.
+  previousLanguage String?
   /// For AI messages, the prompt version that wrote it (E6-5).
-  writtenWith   String?
-  createdAt     DateTime    @default(now())
+  writtenWith      String?
+  /// An AI reply that made no edits because the profile lacks a fact, so the panel offers to add it there (.scratch/profile-backprop).
+  declined         Boolean     @default(false)
+  createdAt        DateTime    @default(now())
 
   @@index([applicationId, createdAt])
 }

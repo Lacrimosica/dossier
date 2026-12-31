@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { useTrackSave } from "@/components/save-tracker";
 import { toast, toastResult } from "@/components/toast";
@@ -8,17 +8,30 @@ import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
 import { Toggle } from "@/components/ui/toggle";
 import { DocumentKind, type DateFormat, type PaperSize, type Tone } from "@/generated/prisma/enums";
 import { DOCUMENT_LANGUAGES } from "@/lib/document-language";
 import { FILE_NAME_TOKENS, resolveFileName } from "@/lib/file-name";
-import { DATE_FORMATS, PAGE_LIMITS, type PageLimit } from "@/lib/settings";
+import {
+  DATE_FORMATS,
+  PAGE_LIMITS,
+  MAX_FOOTER_VERSIONS,
+  PRIVACY_CONSENTS,
+  ROLE_LOCATIONS,
+  type FooterVersion,
+  type PageLimit,
+  type PrivacyConsent,
+  type RoleLocations,
+} from "@/lib/settings";
 import { PAPER_SIZES } from "@/lib/themes";
 import { TONES } from "@/lib/tones";
 import { useAutosave } from "@/hooks/use-autosave";
 
 import { addDocumentLanguage, updateSettings } from "./actions";
+import { footerName, FooterVersions } from "./footer-versions";
 import { SettingsSectionIntro } from "./settings-screen";
+import { SignatureField } from "./signature-field";
 
 export type DocumentSettings = {
   paper: PaperSize;
@@ -31,6 +44,12 @@ export type DocumentSettings = {
   fileNamePattern: string;
   includeRefs: boolean;
   pageLimit: PageLimit;
+  roleLocations: RoleLocations;
+  /** "Resume footer": when it prints. */
+  privacyConsent: PrivacyConsent;
+  /** Its versions, never none, and the one in use. */
+  footers: FooterVersion[];
+  footerId: string;
 };
 
 const POSTING_LANGUAGE = "__posting";
@@ -43,16 +62,23 @@ const OTHER_LANGUAGE = "__other";
 export function DocumentsSection({
   initial,
   preview,
+  signature: initialSignature,
+  city,
 }: {
   initial: DocumentSettings;
   /** For the file name's preview: the user's name and the latest application, or sample values. */
   preview: { name: string; company: string; role: string };
+  /** The signature for resume footers, or null without one. */
+  signature: string | null;
+  /** The profile's city, which a footer's place defaults to. */
+  city: string;
 }) {
   const track = useTrackSave();
   const [settings, setSettings] = useState(initial);
   const [addingLanguage, setAddingLanguage] = useState(false);
   const [newLanguage, setNewLanguage] = useState("");
   const pattern = useRef<HTMLInputElement>(null);
+  const [signature, setSignature] = useState(initialSignature);
 
   const change = (next: Partial<DocumentSettings>) => {
     const previous = settings;
@@ -65,6 +91,52 @@ export function DocumentsSection({
   const { flush } = useAutosave(settings.fileNamePattern, (fileNamePattern) =>
     track(updateSettings({ fileNamePattern })),
   );
+
+  // Typing in a footer saves the whole list once it pauses; adding, deleting and switching save at once.
+  const { flush: flushFooters } = useAutosave(settings.footers, (footers) => track(updateSettings({ footers })));
+  const footer = settings.footers.find((version) => version.id === settings.footerId) ?? settings.footers[0];
+
+  const editFooter = (changes: Partial<FooterVersion>) =>
+    setSettings((current) => ({
+      ...current,
+      footers: current.footers.map((version) => (version.id === footer.id ? { ...version, ...changes } : version)),
+    }));
+
+  // A new version starts as a copy of the one in use, since it's usually that wording with a change or two.
+  const addFooter = () => {
+    const copy = { ...footer, id: crypto.randomUUID().slice(0, 8), name: `${footer.name || "Footer"} (copy)`.slice(0, 60) };
+    change({ footers: [...settings.footers, copy], footerId: copy.id });
+    return copy.id;
+  };
+
+  const renameFooter = (id: string, name: string) =>
+    change({ footers: settings.footers.map((version) => (version.id === id ? { ...version, name } : version)) });
+
+  // Undo runs seconds later, so it restores into the settings as they are by then.
+  const latest = useRef(settings);
+  useLayoutEffect(() => {
+    latest.current = settings;
+  });
+
+  const deleteFooter = (id: string) => {
+    const index = settings.footers.findIndex((version) => version.id === id);
+    const deleted = settings.footers[index];
+    const rest = settings.footers.filter((version) => version.id !== id);
+    const wasInUse = id === footer.id;
+    const next = wasInUse ? rest[Math.min(index, rest.length - 1)] : footer;
+    change({ footers: rest, footerId: next.id });
+
+    const undo = () => {
+      const { footers } = latest.current;
+      if (footers.length >= MAX_FOOTER_VERSIONS) return toast(`Keep up to ${MAX_FOOTER_VERSIONS} footers. Delete one first.`);
+      const restored = { footers: footers.toSpliced(index, 0, deleted), ...(wasInUse && { footerId: id }) };
+      setSettings((current) => ({ ...current, ...restored }));
+      void track(updateSettings(restored)).then(toastResult);
+    };
+    toast(`Deleted “${footerName(deleted)}”.${wasInUse ? ` “${footerName(next)}” is now in use.` : ""}`, {
+      action: { label: "Undo", onClick: undo },
+    });
+  };
 
   const insertToken = (token: string) => {
     const input = pattern.current;
@@ -187,6 +259,18 @@ export function DocumentsSection({
             </option>
           ))}
         </Select>
+        <Select
+          label="Locations on resumes"
+          hint="The city or country of each role and degree, next to the company or school. “When the posting asks” shows them on your base resume, and on a tailored one when the job cares where you've worked or studied. You can still switch them on or off for each resume."
+          value={settings.roleLocations}
+          onChange={(event) => change({ roleLocations: event.target.value as RoleLocations })}
+        >
+          {ROLE_LOCATIONS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
 
         <div className="flex flex-col gap-2.5 sm:col-span-2">
           <Input
@@ -230,6 +314,68 @@ export function DocumentsSection({
           checked={settings.includeRefs}
           onCheckedChange={(includeRefs) => change({ includeRefs })}
         />
+      </Card>
+
+      <Card padding="none" className="flex flex-col gap-5 px-7 py-[26px]">
+        <Select
+          label="Resume footer"
+          hint="Small print at the end of resumes, such as the privacy consent many Italian employers expect, with the place, date and your signature if you like. The law no longer requires it, but some job ads still ask for it."
+          value={settings.privacyConsent}
+          onChange={(event) => change({ privacyConsent: event.target.value as PrivacyConsent })}
+        >
+          {PRIVACY_CONSENTS.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.label}
+            </option>
+          ))}
+        </Select>
+        {settings.privacyConsent !== "never" && (
+          <div onBlur={flushFooters}>
+            <FooterVersions
+              versions={settings.footers}
+              inUse={footer.id}
+              onUse={(footerId) => {
+                flushFooters();
+                change({ footerId });
+              }}
+              onRename={renameFooter}
+              onDelete={deleteFooter}
+              onAdd={addFooter}
+            >
+              <Textarea
+                label="Wording"
+                hint="If a job ad asks for a particular wording, paste it here. Line breaks are kept."
+                rows={3}
+                maxLength={1000}
+                value={footer.text}
+                onChange={(event) => editFooter({ text: event.target.value })}
+              />
+              <Toggle
+                label="Place and date"
+                description="Adds a line such as “Torino, 13 November 2026” under the wording: the day the application is sent, in the resume's language."
+                checked={footer.placeDate}
+                onCheckedChange={(placeDate) => editFooter({ placeDate })}
+              />
+              {footer.placeDate && (
+                <Input
+                  label="Place"
+                  hint={city ? `Leave it blank to use ${city}, from your profile.` : "Leave it blank to use the city in your profile."}
+                  placeholder={city}
+                  maxLength={100}
+                  value={footer.place}
+                  onChange={(event) => editFooter({ place: event.target.value })}
+                />
+              )}
+              <Toggle
+                label="Signature"
+                description="Signs the footer, above the place and date."
+                checked={footer.signature}
+                onCheckedChange={(on) => editFooter({ signature: on })}
+              />
+              {footer.signature && <SignatureField signature={signature} onChange={setSignature} />}
+            </FooterVersions>
+          </div>
+        )}
       </Card>
     </>
   );

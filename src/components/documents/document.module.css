@@ -106,6 +106,16 @@
   border-radius: calc(var(--u) * 12);
 }
 
+/* A cutout's background (photo-background spec): the transparent PNG/WebP
+   shows it through, in the preview and the PDF alike. */
+.photoOnWhite {
+  background: #fff;
+}
+
+.photoOnTint {
+  background: color-mix(in srgb, var(--accent) 12%, #fff);
+}
+
 .headerWithPhoto {
   flex-direction: row;
   align-items: center;
@@ -148,15 +158,6 @@
   min-width: 0;
 }
 
-/* Skill groups (#280): a line each, the group's name first. */
-.skillLine + .skillLine {
-  margin-top: calc(var(--u) * 3);
-}
-
-.skillLabel {
-  font-weight: 600;
-}
-
 .section {
   display: flex;
   flex-direction: column;
@@ -190,6 +191,15 @@
 
 .entry + .entry {
   margin-top: calc(var(--u) * var(--item-gap));
+}
+
+/* A company's roles after a promotion, under its name: close together, the role a step quieter than the company. */
+.companyRole {
+  margin-top: calc(var(--u) * 5);
+}
+
+.companyRole .entryTitle {
+  font-weight: 500;
 }
 
 /* A role's or degree's title line stays with what follows it. */
@@ -247,8 +257,166 @@
   color: var(--accent);
 }
 
+/* Skill groups (#280) and the Skill categories switch: each on its own line, led by its label. */
+.skillLines {
+  display: flex;
+  flex-direction: column;
+  gap: calc(var(--u) * 1.5);
+}
+
+.skillLabel {
+  font-weight: 600;
+}
+
 .muted {
   color: var(--doc-muted);
+}
+
+/* The resume's footer (Settings → Resume footer): small print under everything, across both columns, kept on one page. */
+.resumeFooter {
+  margin-top: calc(var(--u) * var(--gap));
+  font-size: 0.8em;
+  color: var(--doc-muted);
+  break-inside: avoid;
+}
+
+/* With both the text and a sign-off, they share a row rather than stacking: the text on the start side, centred on the
+   signature block beside it and lifted a touch, so it reads beside the signature rather than the place and date. */
+.resumeFooter:has(.privacyConsent):has(.footerSignOff) {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  column-gap: calc(var(--u) * 10);
+}
+
+/* Centred, a bottom margin lifts the text by half its size. */
+.resumeFooter:has(.footerSignOff) .privacyConsent {
+  margin-bottom: calc(var(--u) * 8);
+}
+
+.resumeFooter:has(.privacyConsent) .footerSignOff {
+  margin-top: 0;
+  max-width: none;
+}
+
+/* The footer's text, e.g. the privacy consent line Italian CVs end with. */
+.privacyConsent {
+  text-wrap: pretty;
+  /* Keep the line breaks typed in Settings. */
+  white-space: pre-line;
+}
+
+/* The signature, the name printed under it, then the place and date, stacked and centred on the end side as on a signed form. */
+.footerSignOff {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: fit-content;
+  max-width: 45%;
+  margin-top: calc(var(--u) * 6);
+  margin-inline-start: auto;
+  text-align: center;
+}
+
+/* About 17 mm tall and at most 63 mm wide on paper, whatever size it was drawn at: the size of a pen signature. */
+.signature {
+  display: block;
+  max-width: 100%;
+  max-height: calc(var(--u) * 48);
+  object-fit: contain;
+}
+
+/* At the body text's size, not the small print's: it's who signed. */
+.signedName {
+  margin-top: calc(var(--u) * 2);
+  font-size: 1.2em;
+  font-style: italic;
+  color: var(--doc-ink);
+}
+
+.placeDate {
+  margin-top: calc(var(--u) * 2);
+}
+
+/* Courses and certificates: short, so closer together than roles. */
+.course {
+  break-inside: avoid;
+}
+
+.course + .course {
+  margin-top: calc(var(--u) * 5);
+}
+
+.nowrap {
+  white-space: nowrap;
+}
+
+/*
+ * Courses or degrees in two columns (the theme's Courses and Education): side
+ * by side, each with its dates on a line of their own under the name, since a
+ * column is too narrow to put them beside it. Rows keep the gap each has in
+ * a single column, and a degree isn't split across pages, as a course isn't.
+ */
+.entryColumns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: calc(var(--u) * 5) calc(var(--u) * 20);
+}
+
+.entryColumns:has(> .entry) {
+  row-gap: calc(var(--u) * var(--item-gap));
+}
+
+.entryColumns > .entry {
+  break-inside: avoid;
+}
+
+.entryColumns > :is(.entry, .course) + :is(.entry, .course) {
+  margin-top: 0;
+}
+
+.entryColumns .entryHead {
+  display: block;
+}
+
+.entryColumns .dates {
+  display: block;
+  font-size: 0.9em;
+  /* A degree's note shares this line, and can be longer than the column. */
+  white-space: normal;
+}
+
+/* A timeline's date column doesn't fit in a column of its own. */
+.timeline .entryColumns > :is(.entry, .course) {
+  padding-inline-start: 0;
+}
+
+.timeline .entryColumns .dates {
+  float: none;
+  width: auto;
+  margin-inline-start: 0;
+  line-height: inherit;
+}
+
+/* Nor does a stacked head's two-sided line, nor its bold dates at the end of it. */
+.stacked .entryColumns .entryHead {
+  display: block;
+}
+
+.stacked .entryColumns .entryHead > :nth-child(even) {
+  text-align: start;
+}
+
+.stacked .entryColumns .dates {
+  font-size: 0.9em;
+  font-weight: inherit;
+  color: var(--doc-muted);
+}
+
+.courseDetails {
+  font-size: 0.9em;
+  color: var(--doc-muted);
+  text-wrap: pretty;
 }
 
 /* Publications (#218): one citation each, with its link after it. */
@@ -259,6 +427,13 @@
 
 .publication + .publication {
   margin-top: calc(var(--u) * 5);
+}
+
+/* A link in a document reads like the text around it: the address shows what it is. */
+.textLink,
+.textLink:hover {
+  color: inherit;
+  text-decoration: none;
 }
 
 .link,
@@ -359,6 +534,21 @@
   color: var(--on-accent);
 }
 
+/* Bold header: the name in bold (resolveTheme), and the contacts in ink, split by bars, close under it. */
+/* Beside a photo, the header's own gap is the space before the photo, so only the text block's tightens. */
+.boldHeader :is(.header:not(.headerWithPhoto), .headerText) {
+  gap: calc(var(--u) * 1);
+}
+
+.boldHeader .header {
+  margin-bottom: calc(var(--u) * var(--gap) * 0.6);
+}
+
+.boldHeader .contactLine {
+  margin-top: 0;
+  color: var(--doc-ink);
+}
+
 /* The sidebar at the end of the line: on the right, or on the left in right-to-left documents. */
 .sidebarEnd .columns {
   grid-template-columns: minmax(0, 1fr) calc(var(--u) * var(--sidebar-width));
@@ -411,6 +601,10 @@
   margin-top: calc(var(--u) * (6 + var(--item-gap)));
 }
 
+.sideHeadings .section > .course + .course {
+  margin-top: calc(var(--u) * 11);
+}
+
 /*
  * Timeline: a role's or degree's dates float into a column before it. They
  * come first in its title line, and take its line height, so they sit on
@@ -424,7 +618,7 @@
   --date-width: 78;
 }
 
-.timeline .entry {
+.timeline :is(.entry, .course) {
   padding-inline-start: calc(var(--u) * var(--date-width));
 }
 
@@ -440,6 +634,43 @@
   white-space: normal;
 }
 
+/*
+ * Stacked: a role's company or a degree's school and the dates in bold on the
+ * first line, and the title and place in italics under it, each line's end
+ * aligned to the end of the page.
+ */
+.stacked .entryHead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  /* The two lines read as one head, without the gap .entryHead puts between its parts. */
+  gap: 0 calc(var(--u) * 12);
+  align-items: baseline;
+}
+
+/* The first promoted role's line sits right under its company's; the later ones keep .companyRole's small gap, to tell the roles apart. */
+.stacked .entryHead + .companyRole {
+  margin-top: calc(var(--u) * 2);
+}
+
+.stacked .entryHead > :nth-child(even) {
+  text-align: end;
+}
+
+.stacked .dates {
+  font-size: 1em;
+  font-weight: 600;
+  color: var(--doc-ink);
+}
+
+.entrySubtitle,
+.place {
+  font-style: italic;
+}
+
+.place {
+  white-space: nowrap;
+}
+
 /* Section titles after a short accent bar. */
 .headingBar .sectionTitle {
   padding-inline-start: calc(var(--u) * 7);
@@ -450,6 +681,114 @@
 .headingBand .sectionTitle {
   padding: calc(var(--u) * 3) calc(var(--u) * 7);
   background: color-mix(in srgb, var(--accent) 10%, #fff);
+}
+
+/*
+ * Block markers: a line down the side of a block, or a pale tint behind it,
+ * to show where it starts and ends when headings alone don't. They go on
+ * companies (.marked, set by the resume) or whole sections (.markSections).
+ *
+ * The line is drawn from backgrounds, not a border, because backgrounds are
+ * sliced at a page break: the small tick at each end only prints where the
+ * block really starts and ends, and a line that runs off the page without one
+ * reads as continuing. A tint is cloned instead, so each page's piece keeps
+ * its padding and looks finished.
+ *
+ * --mark-pad is how far the content steps in, --mark-at where the line sits.
+ * Layouts with a column of their own at the start keep their width and put
+ * the line in the gap beside that column, so the dates or titles stay outside
+ * the line. Everything stays inside the page margins, so turning a marker on
+ * can make a long resume wrap a little sooner.
+ */
+.markLine,
+.markTint {
+  --mark-pad: 10;
+  --mark-at: 0;
+  --mark-side: left;
+}
+
+:is(.markLine, .markTint)[dir="rtl"] {
+  --mark-side: right;
+}
+
+.markLine {
+  --mark-color: color-mix(in srgb, var(--accent) 45%, #fff);
+  --mark-width: calc(var(--u) * 1.2);
+  --mark-tick: calc(var(--u) * 5);
+}
+
+/* Set on the block itself, so a company inside a side-headings section doesn't inherit that section's. */
+.marked,
+.markAligned {
+  --mark-pad: 10;
+}
+
+.markLine .markAligned {
+  padding-inline-start: calc(var(--u) * var(--mark-pad));
+}
+
+.markLine .marked,
+.markLine.markSections .section {
+  padding-inline-start: calc(var(--u) * var(--mark-pad));
+  background:
+    linear-gradient(var(--mark-color), var(--mark-color)) var(--mark-side) calc(var(--u) * var(--mark-at)) top 0 / var(--mark-width) 100% no-repeat,
+    linear-gradient(var(--mark-color), var(--mark-color)) var(--mark-side) calc(var(--u) * var(--mark-at)) top 0 / var(--mark-tick) var(--mark-width) no-repeat,
+    linear-gradient(var(--mark-color), var(--mark-color)) var(--mark-side) calc(var(--u) * var(--mark-at)) bottom 0 / var(--mark-tick) var(--mark-width) no-repeat;
+}
+
+.markTint .markAligned {
+  padding-inline: calc(var(--u) * var(--mark-pad)) calc(var(--u) * 10);
+}
+
+.markTint .marked,
+.markTint.markSections .section {
+  padding-block: calc(var(--u) * 8);
+  padding-inline: calc(var(--u) * var(--mark-pad)) calc(var(--u) * 10);
+  background: color-mix(in srgb, var(--accent) 7%, #fff);
+  box-decoration-break: clone;
+}
+
+/*
+ * A block's padding is room to break in, which would leave an empty piece of
+ * tint at the foot of a page with its title on the next. So the first line
+ * stays at the block's start; a promoted role's own head can still start a page.
+ */
+.markTint.markSections .sectionTitle,
+.markTint .marked :not(.companyRole) > .entryHead:first-child,
+.markTint .marked > .entryHead:first-child {
+  break-before: avoid;
+}
+
+/* A tinted sidebar is already one block; a tint on each section inside it would be a tint on a tint. */
+.markTint.markSections .sidebarPanel .section {
+  padding: 0;
+  background: none;
+}
+
+/* Timeline: the line runs between the dates and the text; a tint also takes in the dates. */
+.timeline.markLine :is(.marked, .markAligned) {
+  --mark-pad: var(--date-width);
+  --mark-at: calc(var(--date-width) - 6);
+}
+
+.timeline.markTint :is(.marked, .markAligned) {
+  --mark-pad: calc(var(--date-width) + 10);
+}
+
+/* Side headings: the same, between each section's title and its content. */
+.sideHeadings.markLine.markSections .section {
+  --mark-pad: var(--side-heading-width);
+  --mark-at: calc(var(--side-heading-width) - 8);
+}
+
+.sideHeadings.markTint.markSections .section {
+  --mark-pad: calc(var(--side-heading-width) + 10);
+}
+
+/* An accent bar heading becomes the top of its section's line, instead of a second line beside it. */
+.headingBar.markLine.markSections:not(.sideHeadings) .sectionTitle {
+  margin-inline-start: calc(var(--u) * var(--mark-pad) * -1);
+  padding-inline-start: calc(var(--u) * (var(--mark-pad) - 3));
 }
 
 /* ─── Paged preview ────────────────────────────────────────────────────── */

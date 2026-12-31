@@ -2,7 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 
-import { guardSources, guardUnits } from "@/lib/ai/fact-guard";
+import { claimSources, guardSources, guardUnits } from "@/lib/ai/fact-guard";
 import { resumeUnits } from "@/lib/ai/tasks/tailor-resume";
 import { withoutFrame } from "@/lib/ai/tasks/write-cover-letter";
 import { createApplicationFromDocuments } from "@/lib/application-create";
@@ -17,8 +17,8 @@ import { TONES } from "@/lib/tones";
 // (#221, save_application): Claude reads the profile and the posting, writes
 // the tailored resume and cover letter itself, and Dossier keeps them as a
 // Draft application, as if it had written them. So Dossier needs no AI model
-// of its own for this. The parts are checked like the AI's: roles, projects
-// and degrees must be the profile's, skills its own skills, publications come
+// of its own for this. The parts are checked like the AI's: roles, projects,
+// degrees and courses must be the profile's, skills and interests its own, publications come
 // from the profile word for word, and with "Never invent experience" on,
 // names and numbers the profile and posting don't back are marked "check this".
 
@@ -26,13 +26,36 @@ import { TONES } from "@/lib/tones";
 export const WRITTEN_IN_CLAUDE = "claude-chat";
 
 export const writtenResumeSchema = z.object({
+  headline: z
+    .string()
+    .max(200)
+    .default("")
+    .describe("The one short line under the name, for this job, from titles the candidate has held; empty keeps the profile's headline"),
   summary: z.string().max(2000).describe("2–3 sentences about the candidate as this job would see them"),
   roles: z
     .array(z.object({ id: z.string(), bullets: z.array(z.string().max(400)).max(8) }))
     .describe("Every role from get_profile by its id, with 2–5 tailored bullets; a role left out keeps its own bullets"),
+  groupOrder: z
+    .array(z.string())
+    .max(50)
+    .default([])
+    .describe("When get_profile has experienceGroups: their ids, the group closest to this job first. Each is a heading of its own; roles stay in their group"),
+  groupNames: z
+    .array(z.object({ id: z.string(), name: z.string().max(100) }))
+    .max(50)
+    .default([])
+    .describe("When get_profile has experienceGroups: each group's heading in the resume's language, by id; left out, the profile's name shows"),
   projects: z.array(z.object({ id: z.string(), bullets: z.array(z.string().max(400)).max(6) })).default([]),
   skills: z.array(z.string().max(100)).describe("The profile's own skills, most relevant first; others are dropped"),
+  interests: z
+    .array(z.string().max(100))
+    .optional()
+    .describe("The profile's own interests worth showing to this job; others are dropped. Left out, the resume lists all of them"),
   education: z.array(z.object({ id: z.string(), notes: z.string().max(600) })).default([]),
+  courses: z
+    .array(z.object({ id: z.string(), notes: z.string().max(600) }))
+    .default([])
+    .describe("Only the courses from get_profile that help with this job, by id, most relevant first; the rest are left out"),
 });
 
 export const writtenLetterSchema = z.object({
@@ -123,14 +146,16 @@ export async function saveWrittenApplication(input: WrittenApplication): Promise
   if (settings.strict) {
     const facts = input.note.trim() ? [input.note.trim()] : [];
     const sources = guardSources(profile, extracted, input.posting, facts);
-    resume = guardUnits(resume, sources);
+    // The resume's claims are backed by the profile only, as when Dossier writes it (.scratch/resume-tailoring).
+    resume = guardUnits(resume, claimSources(profile, extracted, match, facts));
     // The recipient and greeting aren't claims about the candidate: only the paragraphs are checked.
     letter = guardUnits(letter, sources).map((unit) => (isFrameUnit(unit.id) ? letter.find((entry) => entry.id === unit.id)! : unit));
   }
 
   const applicationId = await createApplicationFromDocuments({
     reading: { posting: input.posting, extracted, extractedWith: WRITTEN_IN_CLAUDE, matchedWith: WRITTEN_IN_CLAUDE },
-    documents: { resume, resumeWith: WRITTEN_IN_CLAUDE, letter, letterWith: WRITTEN_IN_CLAUDE },
+    // Claude's draft leaves role locations to the setting.
+    documents: { resume, resumeWith: WRITTEN_IN_CLAUDE, showLocations: null, letter, letterWith: WRITTEN_IN_CLAUDE },
     match,
     details: {
       title: details.title?.trim() || [details.role, details.company].filter((part) => part.trim()).join(" · "),

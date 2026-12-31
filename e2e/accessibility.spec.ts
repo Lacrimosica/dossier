@@ -32,10 +32,12 @@ const SCREENS = [
   "/profile?section=experience",
   "/profile?section=projects",
   "/profile?section=education",
+  "/profile?section=courses",
   "/profile?section=publications",
   "/profile?section=references",
   "/profile?section=facts",
   "/profile/import",
+  "/profile/review",
   "/resume",
   "/jobs",
   "/jobs?view=history",
@@ -98,6 +100,15 @@ test.describe("dark, with the sidebar collapsed", () => {
     await page.goto(application);
     await page.getByRole("button", { name: "More actions" }).click();
     await expectAccessible(page);
+    // The language picker's list (.scratch/language-codes).
+    await page.goto("/profile?section=skills");
+    await page.getByRole("combobox", { name: "Language" }).fill("Ital");
+    await expect(page.getByRole("listbox", { name: "Languages" })).toBeVisible();
+    await expectAccessible(page);
+    // "Add with AI" (.scratch/profile-chat), open.
+    await page.getByRole("button", { name: "Add with AI" }).click();
+    await expect(page.getByRole("dialog", { name: "Add with AI" })).toBeVisible();
+    await expectAccessible(page);
     await context.clearCookies({ name: "dossier_session" });
     await context.addCookies([{ name: "dossier_theme", value: "dark", url: baseURL! }]);
     await page.goto("/login");
@@ -126,6 +137,27 @@ test("axe: an application, on every tab and with a part being edited", async ({ 
   await summary.hover();
   await summary.getByRole("button", { name: "Edit" }).click();
   await expectAccessible(page);
+});
+
+test("axe: what's on a resume and not in the profile, and saving a role's points (.scratch/profile-backprop)", async ({ page }) => {
+  const id = application.split("/").at(-1);
+  const [resume] = await sql<{ units: { id: string; text: string }[] }>(`SELECT units FROM "Document" WHERE "applicationId" = $1 AND kind = 'RESUME'`, [id]);
+  const units = resume.units.map((unit) => (unit.id === "skills" ? { ...unit, text: `${unit.text} · Kubernetes` } : unit));
+  await sql(`UPDATE "Document" SET units = $2 WHERE "applicationId" = $1 AND kind = 'RESUME'`, [id, JSON.stringify(units)]);
+  try {
+    await page.goto(application);
+    await page.getByRole("note").getByRole("button", { name: "On this resume, not in your profile · 1" }).click();
+    await expect(page.getByRole("button", { name: "Add Kubernetes in your profile" })).toBeVisible();
+    await expectAccessible(page);
+
+    const role = page.locator('[data-unit^="experience:"]').first();
+    await role.hover();
+    await role.getByRole("button", { name: /^Save points from the .+ to your profile$/ }).click();
+    await expect(page.getByRole("dialog", { name: "Save points to your profile" }).getByRole("textbox", { name: "Point 1" })).toBeVisible();
+    await expectAccessible(page);
+  } finally {
+    await sql(`UPDATE "Document" SET units = $2 WHERE "applicationId" = $1 AND kind = 'RESUME'`, [id, JSON.stringify(resume.units)]);
+  }
 });
 
 test("axe: an application's email, once it's written", async ({ page }) => {
@@ -210,10 +242,11 @@ test("keyboard: a part's toolbar opens from the keyboard, and Escape comes back"
     await page.keyboard.press("Tab");
   }
   await expect(summary).toBeFocused();
-  await page.keyboard.press("Tab");
+  // The toolbar opens a frame after focus lands, sooner than anyone presses Tab again but not sooner than Playwright.
   const edit = summary.getByRole("button", { name: "Edit" });
-  await expect(edit).toBeFocused();
   await expect(edit).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(edit).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("textbox", { name: "Edit Summary" })).toBeFocused();
   await page.keyboard.press("Escape");

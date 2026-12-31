@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { AiProvider, Creativity, DateFormat, PaperSize, Tone } from "@/generated/prisma/enums";
+import { knownLanguage } from "@/lib/document-language";
 import { EMPTY_QUERY, JOB_SOURCES, JSEARCH_HOSTS, searchQuerySchema } from "@/lib/job-search/search";
 import { SCORERS } from "@/lib/scoring/scorers";
 import { startupsRefreshSchema } from "@/lib/startups/types";
@@ -56,6 +57,106 @@ export const PAGE_LIMITS: readonly { value: PageLimit; label: string; pages: num
   { value: "2", label: "Up to two pages", pages: 2 },
   { value: "none", label: "No limit", pages: null },
 ];
+const roleLocations = z.enum(["never", "posting", "always"]);
+export type RoleLocations = z.infer<typeof roleLocations>;
+
+/**
+ * "Locations on resumes": whether a role's location prints next to its
+ * company, and a degree's next to its school (.scratch/education-locations:
+ * both or neither, so a resume never says where you worked but not where you
+ * studied). The key keeps its older name. "posting" leaves it to tailoring,
+ * which shows them when the posting cares where you've worked or studied. The base resume has no posting to ask,
+ * so it shows them unless the setting is "never": it's the whole resume.
+ */
+export const ROLE_LOCATIONS: readonly { value: RoleLocations; label: string }[] = [
+  { value: "never", label: "Never" },
+  { value: "posting", label: "When the posting asks" },
+  { value: "always", label: "Always" },
+];
+/** Whether a tailored resume shows role locations: the application's own choice, or else the setting. */
+export const showsRoleLocations = (setting: RoleLocations, choice: boolean | null = null) => choice ?? setting === "always";
+/** Whether the base resume shows role locations: unless they're never shown. */
+export const baseShowsRoleLocations = (setting: RoleLocations) => setting !== "never";
+
+const privacyConsent = z.enum(["never", "italian", "always"]);
+export type PrivacyConsent = z.infer<typeof privacyConsent>;
+
+/**
+ * "Resume footer" (formerly "Privacy consent line"): when the footer prints.
+ * It began as the sentence Italian recruiters still often expect at the foot
+ * of a CV. Since 2018 the law doesn't require it (art. 111-bis of the Codice
+ * Privacy: no consent is needed for a CV sent to apply), so it's off unless
+ * chosen. The old wording cited art. 13 of D.Lgs. 196/2003, which D.Lgs.
+ * 101/2018 repealed, and art. 13 GDPR, which is the employer's duty to
+ * inform, not consent; the default wording cites the laws as they stand.
+ */
+export const PRIVACY_CONSENTS: readonly { value: PrivacyConsent; label: string }[] = [
+  { value: "never", label: "Never" },
+  { value: "italian", label: "On resumes in Italian" },
+  { value: "always", label: "On every resume" },
+];
+export const DEFAULT_PRIVACY_CONSENT_TEXT =
+  "Autorizzo il trattamento dei dati personali contenuti nel mio curriculum vitae ai sensi del D.Lgs. 196/2003, come modificato dal D.Lgs. 101/2018, e del Regolamento UE 2016/679 (GDPR).";
+
+/**
+ * One version of the resume footer: its wording, and whether the place and
+ * date and the signature go under it. Several can be kept, e.g. a short
+ * consent line and a full waiver some job ads ask for, and one is in use.
+ */
+export const footerVersionSchema = z.object({
+  id: z.string().min(1).max(40),
+  name: z.string().max(60),
+  text: z.string().max(1000),
+  /** "Torino, 13 novembre 2026" under the text, in the resume's language. */
+  placeDate: z.boolean(),
+  /** The place to write; blank uses the profile's city. */
+  place: z.string().max(100),
+  /** The signature from Settings, above the place and date. */
+  signature: z.boolean(),
+});
+export type FooterVersion = z.infer<typeof footerVersionSchema>;
+export const MAX_FOOTER_VERSIONS = 10;
+
+/** The version settings saved before there were versions: the consent line on its own. */
+export const legacyFooter = (text: string): FooterVersion => ({
+  id: "consent",
+  name: "Privacy consent",
+  text,
+  placeDate: false,
+  place: "",
+  signature: false,
+});
+
+type FooterSettings = { footers: FooterVersion[] | null; privacyConsentText: string };
+
+/** The footer versions kept, never none: until one is saved, the consent line's wording is the only one. */
+export const footerVersions = (settings: FooterSettings): FooterVersion[] =>
+  settings.footers?.length ? settings.footers : [legacyFooter(settings.privacyConsentText)];
+
+/** The version in use: the one chosen, or the first when that one was deleted. */
+export function activeFooter(settings: FooterSettings & { footerId: string | null }): FooterVersion {
+  const versions = footerVersions(settings);
+  return versions.find((version) => version.id === settings.footerId) ?? versions[0];
+}
+
+/**
+ * The footer version for a resume in `language` (a name; null is English),
+ * or null when "Resume footer" leaves it off for that language, or the
+ * version has nothing to print. `choice` is an application's Footer switch,
+ * which wins over the setting either way; null follows it.
+ */
+export function footerFor(
+  settings: FooterSettings & { footerId: string | null; privacyConsent: PrivacyConsent },
+  language: string | null,
+  choice: boolean | null = null,
+): FooterVersion | null {
+  if (choice === false) return null;
+  if (choice === null && settings.privacyConsent === "never") return null;
+  if (choice === null && settings.privacyConsent === "italian" && knownLanguage(language)?.tag !== "it") return null;
+  const version = activeFooter(settings);
+  return version.text.trim() || version.placeDate || version.signature ? version : null;
+}
+
 /** The most pages a resume may have, or null for no limit. */
 export const maxPages = (limit: PageLimit): number | null => PAGE_LIMITS.find((option) => option.value === limit)?.pages ?? null;
 /** "one page", "two pages" */
@@ -124,6 +225,15 @@ export const settingsSchema = z.object({
   customLanguages: stringList.catch([]),
   fileNamePattern: z.string().catch("{name} – {company} – {doc}"),
   includeRefs: flag(false),
+  /** Off unless chosen: a location is one more line to read, and rarely what a posting asks about. */
+  roleLocations: roleLocations.catch("never"),
+  /** Off unless chosen (PRIVACY_CONSENTS), and its wording, which can be changed to what a posting asks for. */
+  privacyConsent: privacyConsent.catch("never"),
+  privacyConsentText: z.string().catch(DEFAULT_PRIVACY_CONSENT_TEXT),
+  /** The footer's versions (footerVersions); null until one is saved, when the wording above is the only one. */
+  footers: json(z.array(footerVersionSchema)).nullable().catch(null),
+  /** The footer version in use; null or a deleted one means the first. */
+  footerId: z.string().nullable().catch(null),
   /** Up to two pages unless chosen (decided 22 October 2026: resumes aren't forced to one page). */
   pageLimit: pageLimit.catch("2"),
   nightlyBackup: flag(true),
@@ -139,10 +249,15 @@ export const settingsSchema = z.object({
   dashboardPeriod: z.enum(["30d", "90d", "all"]).catch("all"),
   /** Days without news before "Worth a look" suggests a follow-up (E9-9). */
   quietDays: z.coerce.number().int().min(1).max(60).catch(7),
-  /** Experience, projects and education: newest first by date, or the order set by hand (E4-9). */
+  /** Experience, projects, education and courses: newest first by date, or the order set by hand (E4-9). */
   experienceOrder: z.enum(["date", "manual"]).catch("date"),
   projectOrder: z.enum(["date", "manual"]).catch("date"),
   educationOrder: z.enum(["date", "manual"]).catch("date"),
+  courseOrder: z.enum(["date", "manual"]).catch("date"),
+  /** Company spellings the user said are different companies (companyFingerprint), so they aren't offered as one again. */
+  companiesKeptApart: stringList.catch([]),
+  /** Profile review fixes the user turned down (fixFingerprint), so they aren't proposed again. */
+  reviewSkipped: stringList.catch([]),
   /** Why the last nightly backup failed; null once one works again (E10-7). */
   backupProblem: z.string().nullable().catch(null),
   // Job search (E14-4). Null means "not set in the app": DOSSIER_JOBS_SOURCE

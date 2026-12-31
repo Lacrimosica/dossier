@@ -2,6 +2,7 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { decryptApiKey, encryptApiKey } from "@/lib/ai/api-key";
 import { decryptSecret, encryptSecret, JOB_SOURCE_KEY, TYPESAFE_KEY } from "@/lib/secrets";
+import { BUILT_IN_THEMES } from "@/lib/themes";
 import { createTestClient, resetDatabase } from "@/test/db";
 
 import { seedBuiltIns } from "../../prisma/seed/built-ins";
@@ -56,9 +57,23 @@ describe("importExport (E10-6)", () => {
     await importExport(prisma(), file);
     expect(await snapshot()).toBe(before);
     expect(await prisma().documentVersion.count()).toBe(1);
-    expect(await prisma().theme.count({ where: { builtIn: true } })).toBe(12);
+    expect(await prisma().theme.count({ where: { builtIn: true } })).toBe(BUILT_IN_THEMES.length);
     expect(await prisma().projectSkill.count()).toBe(3);
     expect(await prisma().fact.count()).toBe(3);
+  });
+
+  it("keeps which Refine replies were declined, and reads older files without it (.scratch/profile-backprop)", async () => {
+    const message = await prisma().chatMessage.findFirstOrThrow({ where: { role: "AI" } });
+    await prisma().chatMessage.update({ where: { id: message.id }, data: { declined: true } });
+    const file = await asFile();
+    await importExport(prisma(), file);
+    expect(await prisma().chatMessage.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({ declined: true });
+
+    const older = { ...file, applications: file.applications.map((application) => ({ ...application, messages: application.messages.map((entry) => ({ ...entry, declined: undefined })) })) };
+    const parsed = parseExport(JSON.stringify(older));
+    if (!parsed.ok) throw new Error(parsed.error);
+    await importExport(prisma(), parsed.data);
+    expect(await prisma().chatMessage.findUniqueOrThrow({ where: { id: message.id } })).toMatchObject({ declined: false });
   });
 
   it("keeps the next interview's date, and reads older files without it (E9-9)", async () => {
@@ -75,18 +90,21 @@ describe("importExport (E10-6)", () => {
     expect(await prisma().application.findFirstOrThrow({ where: { company: "Northstar Health" } })).toMatchObject({ nextInterviewAt: null });
   });
 
-  it("keeps skill groups, and reads files from before them as having none (#280)", async () => {
-    await prisma().skill.updateMany({ where: { name: "Figma" }, data: { group: "Tools" } });
-    const file = await asFile();
-    expect(file.profile.skills.find((skill) => skill.name === "Figma")).toMatchObject({ group: "Tools" });
-    await importExport(prisma(), file);
-    expect(await prisma().skill.findFirstOrThrow({ where: { name: "Figma" } })).toMatchObject({ group: "Tools" });
-
-    const older = { ...file, schemaVersion: 6, profile: { ...file.profile, skills: file.profile.skills.map((skill) => Object.fromEntries(Object.entries(skill).filter(([key]) => key !== "group"))) } };
-    const parsed = parseExport(JSON.stringify(older));
+  it("turns the group names a 1.11.0 file has on its skills into groups (#280)", async () => {
+    const file = JSON.parse(JSON.stringify(await asFile()));
+    const skills = file.profile.skills.map((skill: Record<string, unknown>) => ({
+      ...skill,
+      groupId: undefined,
+      group: skill.name === "User research" ? "Research" : ["Figma", "Prototyping"].includes(skill.name as string) ? "Tools" : "",
+    }));
+    const parsed = parseExport(JSON.stringify({ ...file, schemaVersion: 7, profile: { ...file.profile, skills, skillGroups: undefined, skillTracks: undefined } }));
     if (!parsed.ok) throw new Error(parsed.error);
     await importExport(prisma(), parsed.data);
-    expect(await prisma().skill.findFirstOrThrow({ where: { name: "Figma" } })).toMatchObject({ group: "" });
+    const groups = await prisma().skillGroup.findMany({ orderBy: { sort: "asc" }, include: { skills: { orderBy: { sort: "asc" } } } });
+    expect(groups.map((group) => [group.name, group.skills.map((skill) => skill.name)])).toEqual([
+      ["Tools", ["Prototyping", "Figma"]],
+      ["Research", ["User research"]],
+    ]);
   });
 
   it("deletes every background job, since their inputs and results hold the data it replaces", async () => {
@@ -283,28 +301,111 @@ describe("importExport (E10-6)", () => {
     expect(await lines()).toEqual(before.map(() => ""));
   });
 
-  it("restores the photo, the themes' photo options and each application's Photo switch, and reads older files with the defaults (#224)", async () => {
+  it("restores courses & certificates, and reads files from before them as having none", async () => {
+    await prisma().course.updateMany({ where: { name: "UX Writing Workshop" }, data: { onResumes: false } });
+    const file = JSON.parse(JSON.stringify(await buildExport(prisma(), { now })));
+    const before = await prisma().course.findMany({ orderBy: { sort: "asc" } });
+    expect(before).toHaveLength(2);
+    await importExport(prisma(), exportSchema.parse(file));
+    expect(await prisma().course.findMany({ orderBy: { sort: "asc" } })).toEqual(before);
+
+    const parsed = parseExport(JSON.stringify({ ...file, schemaVersion: 5, profile: { ...file.profile, courses: undefined } }));
+    expect(parsed).toMatchObject({ ok: true, data: { schemaVersion: 5, profile: { courses: [] } } });
+    if (!parsed.ok) return;
+    await importExport(prisma(), parsed.data);
+    expect(await prisma().course.count()).toBe(0);
+  });
+
+  it("restores skill groups and fields, and reads files from before them as having none (.scratch/skill-groups)", async () => {
+    const track = await prisma().skillTrack.create({ data: { name: "Ristorazione" } });
+    const group = await prisma().skillGroup.create({ data: { name: "Sala e banco", trackId: track.id } });
+    const skill = await prisma().skill.create({ data: { name: "Servizio ai tavoli", groupId: group.id } });
+    const file = JSON.parse(JSON.stringify(await buildExport(prisma(), { now })));
+
+    await prisma().skillGroup.deleteMany();
+    await prisma().skillTrack.deleteMany();
+    await importExport(prisma(), exportSchema.parse(file));
+    expect(await prisma().skillTrack.findMany()).toEqual([track]);
+    expect(await prisma().skillGroup.findMany()).toEqual([group]);
+    expect(await prisma().skill.findUniqueOrThrow({ where: { id: skill.id } })).toMatchObject({ groupId: group.id });
+
+    // A skill or group pointing at something the file doesn't have goes without it.
+    const dangling = { ...file.profile, skillTracks: [], skillGroups: [{ ...file.profile.skillGroups[0], id: "other" }] };
+    const loose = parseExport(JSON.stringify({ ...file, profile: dangling }));
+    if (!loose.ok) throw new Error("the file should parse");
+    await importExport(prisma(), loose.data);
+    expect(await prisma().skillGroup.findMany()).toMatchObject([{ id: "other", trackId: null }]);
+    expect(await prisma().skill.findUniqueOrThrow({ where: { id: skill.id } })).toMatchObject({ groupId: null });
+
+    // An older file: neither list, and skills without a groupId.
+    const skills = file.profile.skills.map((entry: Record<string, unknown>) => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== "groupId")));
+    const parsed = parseExport(JSON.stringify({ ...file, schemaVersion: 8, profile: { ...file.profile, skills, skillGroups: undefined, skillTracks: undefined } }));
+    expect(parsed).toMatchObject({ ok: true, data: { schemaVersion: 8, profile: { skillGroups: [], skillTracks: [] } } });
+    if (!parsed.ok) return;
+    await importExport(prisma(), parsed.data);
+    expect(await prisma().skillGroup.count()).toBe(0);
+    expect(await prisma().skillTrack.count()).toBe(0);
+    expect(await prisma().skill.count({ where: { groupId: { not: null } } })).toBe(0);
+  });
+
+  it("restores experience groups, each role's and career breaks, and reads files from before them as having none (.scratch/experience-groups)", async () => {
+    const group = await prisma().entryGroup.create({ data: { section: "EXPERIENCE", name: "Esperienze nel terzo settore" } });
+    const [role] = await prisma().experience.findMany({ orderBy: { sort: "asc" }, take: 1 });
+    await prisma().experience.update({ where: { id: role.id }, data: { groupId: group.id, careerBreak: true } });
+    const file = JSON.parse(JSON.stringify(await buildExport(prisma(), { now })));
+
+    await prisma().entryGroup.deleteMany();
+    await importExport(prisma(), exportSchema.parse(file));
+    expect(await prisma().entryGroup.findMany()).toEqual([group]);
+    expect(await prisma().experience.findUniqueOrThrow({ where: { id: role.id } })).toMatchObject({ groupId: group.id, careerBreak: true });
+
+    // An older file: no groups, and roles without a groupId.
+    const roles = file.profile.experience.map((entry: Record<string, unknown>) => Object.fromEntries(Object.entries(entry).filter(([key]) => key !== "groupId" && key !== "careerBreak")));
+    const old = { ...file.profile, groups: undefined, experience: roles };
+    const parsed = parseExport(JSON.stringify({ ...file, schemaVersion: 7, profile: old }));
+    expect(parsed).toMatchObject({ ok: true, data: { schemaVersion: 7, profile: { groups: [] } } });
+    if (!parsed.ok) return;
+    await importExport(prisma(), parsed.data);
+    expect(await prisma().entryGroup.count()).toBe(0);
+    expect(await prisma().experience.count({ where: { groupId: { not: null } } })).toBe(0);
+    expect(await prisma().experience.count({ where: { careerBreak: true } })).toBe(0);
+  });
+
+  it("restores the photo and its cutout, the themes' photo options and each application's Photo, Locations and Skills per company switches, and reads older files with the defaults (#224)", async () => {
     const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=";
-    await prisma().profileField.createMany({ data: [{ key: "photo", value: png }, { key: "photoOnResumes", value: "false" }] });
-    await prisma().theme.update({ where: { id: "mine" }, data: { photoShape: "PORTRAIT", photoPosition: "SIDEBAR" } });
-    await prisma().application.updateMany({ where: { company: "Ledgerly" }, data: { showPhoto: true } });
+    const webp = "data:image/webp;base64,UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==";
+    await prisma().profileField.createMany({ data: [{ key: "photo", value: png }, { key: "photoOnResumes", value: "false" }, { key: "photoCutout", value: webp }] });
+    await prisma().theme.update({ where: { id: "mine" }, data: { photoShape: "PORTRAIT", photoPosition: "SIDEBAR", photoBackground: "WHITE" } });
+    await prisma().application.updateMany({ where: { company: "Ledgerly" }, data: { showPhoto: true, showLocations: true, companySkills: true, signatureDate: new Date("2026-12-31") } });
     const file = JSON.parse(JSON.stringify(await buildExport(prisma(), { now })));
 
     await prisma().profileField.deleteMany({ where: { key: { startsWith: "photo" } } });
     await importExport(prisma(), exportSchema.parse(file));
     const fields = await prisma().profileField.findMany({ where: { key: { startsWith: "photo" } }, orderBy: { key: "asc" } });
-    expect(fields.map(({ key, value }) => [key, value])).toEqual([["photo", png], ["photoOnResumes", "false"]]);
-    expect(await prisma().theme.findUniqueOrThrow({ where: { id: "mine" } })).toMatchObject({ photoShape: "PORTRAIT", photoPosition: "SIDEBAR" });
-    expect(await prisma().application.findFirstOrThrow({ where: { company: "Ledgerly" } })).toMatchObject({ showPhoto: true });
+    expect(fields.map(({ key, value }) => [key, value])).toEqual([["photo", png], ["photoCutout", webp], ["photoOnResumes", "false"]]);
+    expect(await prisma().theme.findUniqueOrThrow({ where: { id: "mine" } })).toMatchObject({ photoShape: "PORTRAIT", photoPosition: "SIDEBAR", photoBackground: "WHITE" });
+    expect(await prisma().application.findFirstOrThrow({ where: { company: "Ledgerly" } })).toMatchObject({ showPhoto: true, showLocations: true, companySkills: true, signatureDate: new Date("2026-12-31") });
 
     const older = {
       ...file,
-      themes: file.themes.map((theme: object) => ({ ...theme, photoShape: undefined, photoPosition: undefined })),
-      applications: file.applications.map((application: object) => ({ ...application, showPhoto: undefined })),
+      themes: file.themes.map((theme: object) => ({ ...theme, photoShape: undefined, photoPosition: undefined, photoBackground: undefined })),
+      applications: file.applications.map((application: object) => ({ ...application, showPhoto: undefined, showLocations: undefined, companySkills: undefined, signatureDate: undefined })),
     };
     await importExport(prisma(), exportSchema.parse(older));
-    expect(await prisma().theme.findUniqueOrThrow({ where: { id: "mine" } })).toMatchObject({ photoShape: "CIRCLE", photoPosition: "HEADER_END" });
-    expect(await prisma().application.findFirstOrThrow({ where: { company: "Ledgerly" } })).toMatchObject({ showPhoto: null });
+    expect(await prisma().theme.findUniqueOrThrow({ where: { id: "mine" } })).toMatchObject({ photoShape: "CIRCLE", photoPosition: "HEADER_END", photoBackground: "ORIGINAL" });
+    expect(await prisma().application.findFirstOrThrow({ where: { company: "Ledgerly" } })).toMatchObject({ showPhoto: null, showLocations: null, companySkills: false, signatureDate: null });
+  });
+
+  it("restores each degree's location, and reads older files without one (.scratch/education-locations)", async () => {
+    const file = JSON.parse(JSON.stringify(await buildExport(prisma(), { now })));
+    expect(file.profile.education.map((entry: { location: string }) => entry.location).sort()).toEqual(["Delft", "Rotterdam"]);
+
+    await importExport(prisma(), exportSchema.parse(file));
+    expect((await prisma().education.findMany()).map((entry) => entry.location).sort()).toEqual(["Delft", "Rotterdam"]);
+
+    const older = { ...file, profile: { ...file.profile, education: file.profile.education.map((entry: object) => ({ ...entry, location: undefined })) } };
+    await importExport(prisma(), exportSchema.parse(older));
+    expect((await prisma().education.findMany()).map((entry) => entry.location)).toEqual(["", ""]);
   });
 
   it("reads files from before facts, with an application's note as its first fact (PRO-14, APP-15)", async () => {

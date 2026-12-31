@@ -25,7 +25,9 @@ RUN node node_modules/playwright-core/cli.js install --with-deps --only-shell ch
 USER node
 EXPOSE 3000
 # The seed is idempotent: built-in themes, an empty profile and default settings.
-CMD ["sh", "-c", "yarn prisma generate && yarn prisma migrate deploy && yarn prisma db seed && yarn dev"]
+# The background remover's model is fetched once into public/; offline, the
+# app still starts, and "Remove background" says it isn't ready.
+CMD ["sh", "-c", "yarn prisma generate && yarn prisma migrate deploy && yarn prisma db seed && (node scripts/fetch-photo-model.mjs || echo 'Could not fetch the background remover; run node scripts/fetch-photo-model.mjs later.') && yarn dev"]
 
 # ── Production (E12-1) ───────────────────────────────────────────────────────
 # Dependencies, then the build, then a runtime with only what running needs:
@@ -39,6 +41,9 @@ RUN yarn install --immutable
 FROM deps AS build
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY . .
+# The background remover's model goes in public/, served by Dossier rather
+# than a CDN (photo-background spec); each file is checked against its hash.
+RUN node scripts/fetch-photo-model.mjs
 RUN yarn prisma generate && yarn build
 # Prisma's CLI for `migrate deploy`, at the version in yarn.lock, with the
 # same resolutions as package.json; not the rest of the dev dependencies.

@@ -3,9 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Switch } from "radix-ui";
-import { useEffect, useId, useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useOptimistic, useRef, useState, useTransition, type ReactNode } from "react";
 
-import { plainUnit, type UnitRenderer } from "@/components/documents/document-page";
+import { plainGroup, plainUnit, type GroupRenderer, type UnitRenderer } from "@/components/documents/document-page";
 import { DocumentPreview } from "@/components/documents/document-preview";
 import { DownloadPdfButton } from "@/components/documents/download-pdf-button";
 import { TailoredLetter, TailoredResume } from "@/components/documents/tailored-documents";
@@ -24,19 +24,26 @@ import { EMAIL_UNITS, WRITTEN_EMAIL_UNITS } from "@/lib/application-email";
 import { documentLabels } from "@/lib/document-labels";
 import { defaultFrame, isFrameUnit, isParagraph, withFrame, WRITTEN_FRAME_UNITS } from "@/lib/letter-frame";
 import type { ActivityEntry } from "@/lib/activity";
+import { companyGroups } from "@/lib/companies";
 import type { DocumentData } from "@/lib/application-documents";
 import { retry } from "@/lib/jobs/actions";
 import type { RefineResult } from "@/lib/jobs/refine";
 import type { RegenerateUnitResult } from "@/lib/jobs/regenerate-unit";
 import type { JobView } from "@/lib/jobs/runner";
 import type { WriteEmailResult } from "@/lib/jobs/write-email";
+import type { WriteLetterResult } from "@/lib/jobs/write-letter";
 import type { FactItem, ProfileData } from "@/lib/profile";
 import type { RefineSuggestions } from "@/lib/refine-suggestions";
 import { hasSidebar, type ThemeData } from "@/lib/themes";
-import { cleanUnitText, isPublicationUnit, unitName } from "@/lib/unit-text";
+import { offResume, type OffResumeItem } from "@/lib/off-resume";
+import { inProfileLanguage, onResumeOnly, type OnResumeItem } from "@/lib/on-resume-only";
+import { cleanUnitText, isPublicationUnit, targetName, unitName, unitSkills } from "@/lib/unit-text";
 
 import {
   addMatchSkill,
+  clearChat,
+  addFromProfile,
+  addToProfile,
   leaveOutUnit,
   putBackTrimmed,
   restoreUnit,
@@ -45,10 +52,18 @@ import {
   sendMessage,
   setApplicationTheme,
   setFollowThemeLayout,
+  setProfileGroupOrder,
+  setCompanySkills,
+  setSkillCategories,
+  setShowLocations,
+  setShowFooter,
+  setSignatureDate,
   setShowPhoto,
   startRegenerating,
   startWritingEmail,
+  startWritingLetter,
   undoEmailRewrite,
+  undoAddToProfile,
   undoMessage,
 } from "./actions";
 import { ApplicationHeader } from "./application-header";
@@ -63,12 +78,16 @@ import { PostingTab, type PostingData } from "./posting-tab";
 import { RefinePanel, type ChatEntry } from "./refine-panel";
 import { StatusControl } from "./status-control";
 import { ThemeMenu } from "./theme-menu";
+import type { AddToProfileOptions } from "./not-in-profile";
+import { SavePointsDialog } from "./save-points-dialog";
+import { isListUnit, isTextUnit, LIST_UNITS, SaveListDialog, SaveTextDialog } from "./save-section-dialog";
 import { byPageLimit, TrimmedNotice } from "./trimmed-notice";
 
 import { aboutWords, type Tab } from "./tabs";
-import { UnitFrame } from "./unit-frame";
+import { GroupFrame, UnitFrame } from "./unit-frame";
 import { VersionHistory, type ViewedVersion } from "./version-history";
 import type { EmailView } from "@/lib/google/inbox-data";
+import type { ResumeFooter } from "@/lib/resume-footer";
 
 
 /** A unit on the page: its document and id, e.g. "RESUME summary". */
@@ -87,10 +106,12 @@ type Rewrite = { jobId: string; revision: number };
 /** The tab each document is on. */
 const TAB_OF: Record<DocumentKind, Tab> = { RESUME: "resume", COVER_LETTER: "letter", EMAIL: "email" };
 
-/** The unit the next chat message is about ("Ask AI"). */
-type Target = { document: DocumentKind; unitId: string; label: string; name: string };
+/** The units the next chat message is about ("Ask AI"): one, or an employer's roles. */
+type Target = { document: DocumentKind; unitIds: string[]; label: string; name: string };
 
 const NO_MESSAGES: ChatEntry[] = [];
+
+const sameIds = (a: string[], b: string[]) => a.length === b.length && a.every((id) => b.includes(id));
 
 const NO_AI = "That needs an AI provider. Choose one in Settings → AI provider.";
 
@@ -109,6 +130,19 @@ export type ApplicationViewProps = {
     followThemeLayout: boolean;
     /** The Photo switch (#224); null follows the profile's "Show on resumes". */
     showPhoto: boolean | null;
+    /** Whether the resume shows each role's location: the Locations switch, what tailoring decided, or the setting. */
+    showLocations: boolean;
+    /** Whether the resume prints its footer: the Footer switch, or else Settings → "Resume footer". */
+    showFooter: boolean;
+    /** The date on the footer, e.g. "2026-11-13". */
+    signatureDate: string;
+    /** Whether the user picked it, rather than it being the day the application was sent, or today. */
+    signatureDatePicked: boolean;
+    /** The Group order switch: the profile's group order instead of tailoring's. */
+    profileGroupOrder: boolean;
+    companySkills: boolean;
+    /** The Skill categories switch: the skills a line per category. */
+    skillCategories: boolean;
     archived: boolean;
     /** A job agent draft not approved yet (#195): it isn't in Applications. */
     awaitingReview?: boolean;
@@ -129,6 +163,8 @@ export type ApplicationViewProps = {
   meta: string[];
   resume: DocumentData | null;
   letter: DocumentData | null;
+  /** The cover letter being written for an application created without one, e.g. since before a reload. */
+  writingLetter: string | null;
   /** Every theme, for the Theme menu (#226), and which is the base theme. */
   themes: ThemeData[];
   baseThemeId: string;
@@ -145,6 +181,12 @@ export type ApplicationViewProps = {
   dateFormat: DateFormat;
   /** Settings → "Include references", when the posting asks for them (SET-9). */
   includeReferences: boolean;
+  /** The footer the resume prints with the Footer switch on; null when there's nothing to print, which hides the switch. */
+  footer: ResumeFooter | null;
+  /** Settings → "Never invent experience": what the fact guard marked asks before it goes in the profile. */
+  strict: boolean;
+  /** Settings → "Base resume language", the profile's language (null for English): interests only go back in it. */
+  resumeLanguage: string | null;
   /** The date on the letter, at UTC midnight. */
   letterDate: Date;
   /** "5/7 match" on the Job posting tab, when the requirements were matched. */
@@ -177,6 +219,7 @@ export function ApplicationView({
   activity,
   resume,
   letter,
+  writingLetter,
   themes,
   baseThemeId,
   email,
@@ -187,6 +230,9 @@ export function ApplicationView({
   paper,
   dateFormat,
   includeReferences,
+  footer,
+  strict,
+  resumeLanguage,
   letterDate,
   score,
   initialTab,
@@ -203,6 +249,11 @@ export function ApplicationView({
   const [followLayout, showFollowLayout] = useOptimistic(application.followThemeLayout);
   const [photoChoice, showPhotoChoice] = useOptimistic(application.showPhoto);
   const showPhoto = photoChoice ?? profile.photo?.onResumes ?? false;
+  const [showLocations, showLocationsChoice] = useOptimistic(application.showLocations);
+  const [showFooter, showFooterChoice] = useOptimistic(application.showFooter);
+  const [profileGroupOrder, showProfileGroupOrder] = useOptimistic(application.profileGroupOrder);
+  const [companySkills, showCompanySkills] = useOptimistic(application.companySkills);
+  const [skillCategories, showSkillCategories] = useOptimistic(application.skillCategories);
   // A theme just picked from the Theme menu, until the page has it (#226).
   const [themeChoice, showThemeChoice] = useOptimistic<ThemeData | null>(null);
   const resumeTheme = themeChoice ?? resume?.theme;
@@ -218,6 +269,11 @@ export function ApplicationView({
   const [target, setTarget] = useState<Target | null>(null);
   // E8-10: the document whose history is open, and an earlier version shown in its place.
   const [historyOf, setHistoryOf] = useState<DocumentKind | null>(null);
+  /** The role or project whose points "To profile" is saving (.scratch/profile-backprop). */
+  const [pointsOf, setPointsOf] = useState<Unit | null>(null);
+  const closePoints = useCallback(() => setPointsOf(null), []);
+  /** The Skills, Languages or Interests line, headline or summary that "To profile" is saving. */
+  const [sectionOf, setSectionOf] = useState<Unit | null>(null);
   const [viewing, setViewing] = useState<ViewedVersion | null>(null);
   const [restoring, setRestoring] = useState(false);
   const [reply, setReply] = useState<Rewrite | null>(refining ? { jobId: refining, revision: 0 } : null);
@@ -225,11 +281,13 @@ export function ApplicationView({
   const [sending, showSending] = useOptimistic(NO_MESSAGES, (current, message: ChatEntry) => [...current, message]);
   // Replies being undone, shown as undone until the page has it.
   const [undoing, showUndoing] = useOptimistic<readonly string[], string>([], (current, id) => [...current, id]);
+  const [cleared, showCleared] = useOptimistic(false);
   const [chatFocus, focusChat] = useState(0);
   const [rewrites, setRewrites] = useState<Readonly<Record<string, Rewrite>>>(() =>
     Object.fromEntries(rewritingAtLoad.map(({ jobId, document, unitId }) => [keyOf(document, unitId), { jobId, revision: 0 }])),
   );
   const [emailJob, setEmailJob] = useState<Rewrite | null>(writingEmail ? { jobId: writingEmail, revision: 0 } : null);
+  const [letterJob, setLetterJob] = useState<Rewrite | null>(writingLetter ? { jobId: writingLetter, revision: 0 } : null);
 
   /** The document on screen, which a chat message without a target is most likely about. */
   const onScreen = (): DocumentKind | null =>
@@ -266,11 +324,46 @@ export function ApplicationView({
       toastResult(await setShowPhoto({ id: application.id, show }));
     });
 
-  const save = (kind: DocumentKind, unit: Unit, text: string) => {
+  const changeLocations = (show: boolean) =>
+    startTransition(async () => {
+      showLocationsChoice(show);
+      toastResult(await setShowLocations({ id: application.id, show }));
+    });
+
+  const changeFooter = (show: boolean) =>
+    startTransition(async () => {
+      showFooterChoice(show);
+      toastResult(await setShowFooter({ id: application.id, show }));
+    });
+
+  const changeSignatureDate = (date: string | null) =>
+    startTransition(async () => {
+      toastResult(await setSignatureDate({ id: application.id, date }));
+    });
+
+  const changeGroupOrder = (follow: boolean) =>
+    startTransition(async () => {
+      showProfileGroupOrder(follow);
+      toastResult(await setProfileGroupOrder({ id: application.id, follow }));
+    });
+
+  const changeCompanySkills = (gather: boolean) =>
+    startTransition(async () => {
+      showCompanySkills(gather);
+      toastResult(await setCompanySkills({ id: application.id, gather }));
+    });
+
+  const changeSkillCategories = (split: boolean) =>
+    startTransition(async () => {
+      showSkillCategories(split);
+      toastResult(await setSkillCategories({ id: application.id, split }));
+    });
+
+  const save = (kind: DocumentKind, unit: Unit, text: string, skills?: string[]) => {
     const key = keyOf(kind, unit.id);
     startTransition(async () => {
       showSaving({ key, text: cleanUnitText(unit.id, text) });
-      const result = await saveUnit({ id: application.id, document: kind, unitId: unit.id, text, expected: unit.text });
+      const result = await saveUnit({ id: application.id, document: kind, unitId: unit.id, text, expected: unit.text, skills });
       if (!result.ok) {
         // The editor stays open with what was typed.
         toast(result.error);
@@ -352,9 +445,9 @@ export function ApplicationView({
     });
   };
 
-  /** "Ask AI" (APP-5): the next message is about this unit. */
-  const askAbout = (kind: DocumentKind, unit: Unit) => {
-    setTarget({ document: kind, unitId: unit.id, label: unit.label, name: unitName(unit) });
+  /** "Ask AI" (APP-5): the next message is about this unit, or these roles of one employer. */
+  const askAbout = (kind: DocumentKind, units: Unit[]) => {
+    setTarget({ document: kind, unitIds: units.map((unit) => unit.id), ...targetName(units) });
     focusChat((count) => count + 1);
   };
 
@@ -372,7 +465,7 @@ export function ApplicationView({
           id: application.id,
           text,
           viewing,
-          target: target && { document: target.document, unitId: target.unitId },
+          target: target && { document: target.document, unitIds: target.unitIds },
         });
         if (!result.ok) {
           toast(result.error);
@@ -458,6 +551,41 @@ export function ApplicationView({
     });
   };
 
+  /** "Write a cover letter" on the Cover letter tab of an application created without one. */
+  const writeLetter = async () => {
+    if (!aiReady) return needsAi();
+    if (letterJob) return;
+    setLetterJob({ jobId: "", revision: 0 });
+    const result = await startWritingLetter({ id: application.id });
+    if (result.ok) setLetterJob({ jobId: result.data, revision: 0 });
+    else {
+      setLetterJob(null);
+      toast(result.error);
+    }
+  };
+
+  const letterChanged = (job: JobView<WriteLetterResult>) => {
+    if (job.status === "FAILED") {
+      setLetterJob(null);
+      toast(job.error ?? "That didn't work. Try again.", {
+        action: {
+          label: "Retry",
+          onClick: () =>
+            void retry({ id: job.id }).then((retried) => {
+              if (retried.ok) setLetterJob((current) => ({ jobId: job.id, revision: (current?.revision ?? 0) + 1 }));
+              else toast(retried.error);
+            }),
+        },
+      });
+      return;
+    }
+    if (job.status !== "DONE" || !job.result) return;
+    setLetterJob(null);
+    startTransition(() => router.refresh());
+    flashing.start(job.result.units.map((unit) => keyOf(DocumentKind.COVER_LETTER, unit.id)));
+    toast("Wrote your cover letter. Refine it like the resume.");
+  };
+
   /** "+ Add to profile" on the Job posting tab (E8-7). */
   const addSkill = (index: number) =>
     startTransition(async () => {
@@ -472,6 +600,34 @@ export function ApplicationView({
       const result = await putBackTrimmed({ id: application.id, index });
       if (!result.ok) return toast(result.error);
       toast(pageLimit ? "Put back. The resume may run over its page limit now." : "Put back.");
+    });
+
+  /** "Add" on something in the profile that isn't on the resume. It goes on as the profile has it, not tailored. */
+  const addToResume = (item: OffResumeItem) =>
+    startTransition(async () => {
+      const result = await addFromProfile({ id: application.id, key: item.key });
+      if (!result.ok) return toast(result.error);
+      flashing.start([keyOf(DocumentKind.RESUME, result.data.unitId)]);
+      const written = item.kind === "entry" && !isPublicationUnit(item.key);
+      toast(written ? "Added as your profile has it. Regenerate it to tailor it to this job." : `Added ${item.name}.`);
+    });
+
+  /** "Add to profile" on what the resume has and the profile doesn't (.scratch/profile-backprop), with Undo on the toast. */
+  const addBackToProfile = (items: OnResumeItem[], options: AddToProfileOptions = {}) =>
+    startTransition(async () => {
+      const result = await addToProfile({ id: application.id, keys: items.map((item) => item.key), confirmed: options.confirmed ?? [], levels: options.levels ?? {} });
+      if (!result.ok) return toast(result.error);
+      const { undo } = result.data;
+      toast(result.data.message, {
+        action: {
+          label: "Undo",
+          onClick: () =>
+            startTransition(async () => {
+              const undone = await undoAddToProfile({ undo });
+              toast(undone.ok ? undone.data.message : undone.error);
+            }),
+        },
+      });
     });
 
   /** "Leave out" on a part of the tailored resume (#217), with Undo on the toast. */
@@ -490,6 +646,38 @@ export function ApplicationView({
       if (!result.ok) return toast(result.error);
       flashing.start(result.data.edited.map(({ document, unitId }) => keyOf(document, unitId)));
     });
+
+  /** "Clear chat": the conversation goes at once, and comes back if that fails. */
+  const clear = () =>
+    startTransition(async () => {
+      showCleared(true);
+      const result = await clearChat({ id: application.id });
+      if (!result.ok) toast(result.error);
+    });
+
+  /** Whether a resume unit is a role or project the profile still has, whose points can go back to it. */
+  const inProfile = (unitId: string) =>
+    profile.experience.some((entry) => `experience:${entry.id}` === unitId) || profile.projects.some((entry) => `project:${entry.id}` === unitId);
+
+  /**
+   * What "To profile" does on a resume unit, or nothing when there's nothing
+   * to save: a role's or project's points; what a Skills, Languages or
+   * Interests line has that the profile doesn't; a headline or summary that
+   * differs from the profile's. A resume in another language than the profile
+   * holds translations, which always differ: then interests go to the profile
+   * chat only when there are more of them than the profile has, and the
+   * headline and summary offer nothing.
+   */
+  const toProfile = (unit: Unit): (() => void) | undefined => {
+    if (inProfile(unit.id)) return () => setPointsOf(unit);
+    if (isListUnit(unit.id)) {
+      const some = notInProfile.some((item) => item.key.startsWith(LIST_UNITS[unit.id as keyof typeof LIST_UNITS]));
+      const viaChat = unit.id === "interests" && !sameLanguage && unit.text.split(/[·•|;\n]/).filter((part) => part.trim()).length > profile.interests.length;
+      return some || viaChat ? () => setSectionOf(unit) : undefined;
+    }
+    if (isTextUnit(unit.id) && sameLanguage && unit.text.trim() && unit.text.trim() !== profile.basics[unit.id].trim()) return () => setSectionOf(unit);
+    return undefined;
+  };
 
   /** The document's units, with texts being saved in place. */
   const shown = (kind: DocumentKind, units: Unit[]) =>
@@ -521,24 +709,45 @@ export function ApplicationView({
           className={className}
           head={head}
           unit={unit}
+          skills={kind === DocumentKind.RESUME ? unitSkills(unit, profile) : null}
           editing={editing === key}
           saving={editing === key && saving[key] !== undefined}
           busy={key in rewrites}
           flashing={flashing.keys.has(key)}
+          asked={target?.document === kind && target.unitIds.length === 1 && target.unitIds[0] === id}
           onEdit={() => setEditing(key)}
           onCancel={() => setEditing(null)}
-          onSave={(text) => save(kind, unit, text)}
+          onSave={(text, skills) => save(kind, unit, text, skills)}
           onRegenerate={written ? () => void regenerate(kind, unit, { stored: stored.has(id) }) : undefined}
           // The chat only edits parts the letter stores.
-          onAskAi={written && stored.has(id) ? () => askAbout(kind, unit) : undefined}
+          onAskAi={written && stored.has(id) ? () => askAbout(kind, [unit]) : undefined}
           onLeaveOut={kind === DocumentKind.RESUME ? () => leaveOut(unit) : undefined}
+          onSaveToProfile={kind === DocumentKind.RESUME ? toProfile(unit) : undefined}
         >
           {children}
         </UnitFrame>
       );
     };
 
+  /** An employer's roles in the resume preview, which Ask AI can take on together. */
+  const groupsOf =
+    (units: Unit[]): GroupRenderer =>
+    function renderRoleGroup({ ids, className, children }) {
+      const roles = ids.flatMap((id) => units.find((unit) => unit.id === id) ?? []);
+      if (roles.length < 2) return plainGroup({ ids, className, children });
+      const { name } = targetName(roles);
+      const asked = target?.document === DocumentKind.RESUME && sameIds(target.unitIds, ids);
+      return (
+        <GroupFrame label={name} className={className} asked={asked} onAskAi={() => askAbout(DocumentKind.RESUME, roles)}>
+          {children}
+        </GroupFrame>
+      );
+    };
+
   const resumeUnits = resume && shown(DocumentKind.RESUME, resume.units);
+  const notOnResume = resume ? offResume(profile, resume.units, resume.trimmed ?? [], documentLabels(application.language)) : [];
+  const sameLanguage = inProfileLanguage(application.language, resumeLanguage);
+  const notInProfile = resume ? onResumeOnly(profile, resume.units, documentLabels(application.language), { sameLanguage }) : [];
   // Every part of the letter, those it doesn't store yet as they've always been drawn (E8-11).
   const letterUnits =
     letter &&
@@ -612,6 +821,9 @@ export function ApplicationView({
         ) : null,
       )}
       {reply && <JobWatcher<RefineResult> key={reply.jobId} id={reply.jobId} revision={reply.revision} onChange={replyChanged} />}
+      {letterJob?.jobId && (
+        <JobWatcher<WriteLetterResult> key={letterJob.jobId} id={letterJob.jobId} revision={letterJob.revision} onChange={letterChanged} />
+      )}
       {emailJob?.jobId && (
         <JobWatcher<WriteEmailResult> key={emailJob.jobId} id={emailJob.jobId} revision={emailJob.revision} onChange={emailChanged} />
       )}
@@ -627,8 +839,8 @@ export function ApplicationView({
               </Link>
             )}
             <StatusControl id={application.id} status={application.status} interviewAt={application.nextInterviewAt} timeZone={timeZone} />
-            {(resume || letter) && (
-              // The document on screen; from the Job posting tab, the resume (E8-8).
+            {(tab === "letter" ? letter : resume) && (
+              // The document on screen; from the Job posting tab, the resume (E8-8). An application may have no letter.
               <DownloadPdfButton
                 variant="secondary"
                 href={`/api/pdf?doc=${tab === "letter" ? "letter" : "resume"}&application=${application.id}`}
@@ -637,7 +849,7 @@ export function ApplicationView({
                 Download PDF
               </DownloadPdfButton>
             )}
-            <ApplicationMenu id={application.id} archived={application.archived} />
+            <ApplicationMenu id={application.id} title={application.title} archived={application.archived} canCompare={resume !== null} />
           </>
         }
       >
@@ -664,8 +876,17 @@ export function ApplicationView({
               notice={
                 viewed(DocumentKind.RESUME) ? (
                   versionBanner(viewed(DocumentKind.RESUME)!)
-                ) : resume.trimmed?.length ? (
-                  <TrimmedNotice items={resume.trimmed} onPutBack={putBack} />
+                ) : resume.trimmed?.length || notOnResume.length > 0 || notInProfile.length > 0 ? (
+                  <TrimmedNotice
+                    items={resume.trimmed ?? []}
+                    onPutBack={putBack}
+                    offResume={notOnResume}
+                    onAdd={addToResume}
+                    notInProfile={notInProfile}
+                    strict={strict}
+                    onAddToProfile={addBackToProfile}
+                    profile={profile}
+                  />
                 ) : undefined
               }
               label={
@@ -675,6 +896,30 @@ export function ApplicationView({
                     <PreviewSwitch label="Sidebar layout" checked={followLayout} onCheckedChange={changeLayout} />
                   )}
                   {profile.photo && <PreviewSwitch label="Photo" checked={showPhoto} onCheckedChange={changePhoto} />}
+                  {[...profile.experience, ...profile.education].some((entry) => entry.location.trim()) && (
+                    <PreviewSwitch label="Locations" checked={showLocations} onCheckedChange={changeLocations} />
+                  )}
+                  {/* The privacy clause and signature from Settings → "Resume footer", on or off for this resume. */}
+                  {footer && <PreviewSwitch label="Footer" checked={showFooter} onCheckedChange={changeFooter} />}
+                  {showFooter && footer?.placeDate && (
+                    <SignatureDate
+                      date={application.signatureDate}
+                      picked={application.signatureDatePicked}
+                      onChange={changeSignatureDate}
+                    />
+                  )}
+                  {/* Without groups, there's one heading and no order to choose. */}
+                  {profile.experienceGroups.length > 0 && (
+                    <PreviewSwitch label="Profile's group order" checked={profileGroupOrder} onCheckedChange={changeGroupOrder} />
+                  )}
+                  {/* Only a company with several roles has skills to gather. */}
+                  {companyGroups(profile.experience).some((group) => group.length > 1) && (
+                    <PreviewSwitch label="Skills per company" checked={companySkills} onCheckedChange={changeCompanySkills} />
+                  )}
+                  {/* Only a resume with a skills section has categories to split it into. */}
+                  {resumeUnits.some((unit) => unit.id === "skills" && unit.text.trim()) && (
+                    <PreviewSwitch label="Skill categories" checked={skillCategories} onCheckedChange={changeSkillCategories} />
+                  )}
                   {historyButton(DocumentKind.RESUME)}
                 </span>
               }
@@ -685,9 +930,15 @@ export function ApplicationView({
                 paper={paper}
                 followThemeLayout={followLayout}
                 showPhoto={photoChoice}
+                showLocations={showLocations}
+                profileGroupOrder={profileGroupOrder}
+                companySkills={companySkills}
+                skillCategories={skillCategories}
                 language={application.language}
                 includeReferences={includeReferences}
+                footer={showFooter ? footer : null}
                 renderUnit={viewed(DocumentKind.RESUME) ? plainUnit : unitsOf(DocumentKind.RESUME, resumeUnits)}
+                renderGroup={viewed(DocumentKind.RESUME) ? plainGroup : groupsOf(resumeUnits)}
               />
             </DocumentPreview>
           ) : (
@@ -722,7 +973,7 @@ export function ApplicationView({
               />
             </DocumentPreview>
           ) : (
-            <MissingDocument>This application has no cover letter.</MissingDocument>
+            <MissingLetter writing={letterJob !== null} onWrite={() => void writeLetter()} />
           )}
         </TabsContent>
 
@@ -761,6 +1012,27 @@ export function ApplicationView({
           <NotesTab applicationId={application.id} activity={activity} />
         </TabsContent>
 
+        {pointsOf && <SavePointsDialog applicationId={application.id} unit={pointsOf} strict={strict} onClose={closePoints} />}
+        {sectionOf && isListUnit(sectionOf.id) && (
+          <SaveListDialog
+            applicationId={application.id}
+            unit={sectionOf}
+            items={notInProfile.filter((item) => item.key.startsWith(LIST_UNITS[sectionOf.id as keyof typeof LIST_UNITS]))}
+            strict={strict}
+            sameLanguage={sameLanguage}
+            onAdd={addBackToProfile}
+            onClose={() => setSectionOf(null)}
+          />
+        )}
+        {sectionOf && isTextUnit(sectionOf.id) && (
+          <SaveTextDialog
+            applicationId={application.id}
+            unit={{ ...sectionOf, id: sectionOf.id }}
+            current={profile.basics[sectionOf.id]}
+            strict={strict}
+            onClose={() => setSectionOf(null)}
+          />
+        )}
         <VersionHistory
           applicationId={application.id}
           document={historyOf}
@@ -772,28 +1044,39 @@ export function ApplicationView({
         />
         <RefinePanel
           tab={tab}
-          messages={[...messages, ...sending]}
+          messages={cleared ? [] : [...messages, ...sending]}
           thinking={reply !== null}
           suggestions={tab === "resume" ? suggestions.resume : tab === "letter" ? suggestions.letter : tab === "email" && email ? suggestions.email : []}
           target={target}
           onClearTarget={() => setTarget(null)}
           onSend={send}
+          onClear={clear}
           aiReady={aiReady}
           focusRequest={chatFocus}
         >
           {(message) =>
-            message.canUndo &&
-            (message.undone || undoing.includes(message.id) ? (
-              <span className="px-1 text-label text-muted">Undone</span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => undo(message)}
+            message.declined ? (
+              // Opens the profile chat with the request ready, so the fact is added once, for every application.
+              <Link
+                href={`/profile?chat=${encodeURIComponent(application.id)}&from=${encodeURIComponent(message.id)}`}
                 className="px-1 text-label text-muted underline underline-offset-3 hover:text-ink"
               >
-                Undo
-              </button>
-            ))
+                Add it to my profile
+              </Link>
+            ) : (
+              message.canUndo &&
+              (message.undone || undoing.includes(message.id) ? (
+                <span className="px-1 text-label text-muted">Undone</span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => undo(message)}
+                  className="px-1 text-label text-muted underline underline-offset-3 hover:text-ink"
+                >
+                  Undo
+                </button>
+              ))
+            )
           }
         </RefinePanel>
       </div>
@@ -852,7 +1135,78 @@ function PreviewSwitch({ label, checked, onCheckedChange }: { label: string; che
   );
 }
 
+/**
+ * The date on the resume's footer. It saves on leaving the field or pressing
+ * Enter, because a date being typed is a valid but wrong one on the way
+ * (year 0002). Reset goes back to the day it was sent, or today.
+ */
+function SignatureDate({ date, picked, onChange }: { date: string; picked: boolean; onChange: (date: string | null) => void }) {
+  const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState(date);
+  // A saved date or a reset shows in the same field, which keeps the focus.
+  const [shown, setShown] = useState(date);
+  if (shown !== date) {
+    setShown(date);
+    setValue(date);
+  }
+  const save = () => {
+    // Half a date reads as empty: keep the one there was.
+    if (!value) setValue(date);
+    else if (value !== date) onChange(value);
+  };
+  return (
+    <span className="flex items-center gap-2">
+      <label htmlFor={id}>Signature date</label>
+      <input
+        ref={field}
+        id={id}
+        type="date"
+        min="1900-01-01"
+        max="9999-12-31"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={save}
+        onKeyDown={(event) => event.key === "Enter" && save()}
+        className="h-7 rounded-control border border-line-field bg-card px-2 text-ink"
+      />
+      {picked && (
+        <button
+          type="button"
+          aria-label="Reset signature date"
+          className="cursor-pointer underline"
+          onClick={() => {
+            // The button goes away with the picked date, so the focus moves to the field.
+            field.current?.focus();
+            onChange(null);
+          }}
+        >
+          Reset
+        </button>
+      )}
+    </span>
+  );
+}
+
 /** The canvas with a note in place of a document the application doesn't have. */
+/** The Cover letter tab of an application created without one: it can be written now, from the resume. */
+function MissingLetter({ writing, onWrite }: { writing: boolean; onWrite: () => void }) {
+  return (
+    <div className="flex flex-1 flex-col items-center overflow-auto bg-canvas px-10 pt-11 pb-16">
+      <div className="flex w-full max-w-[560px] flex-col items-start gap-3 rounded-panel border border-line-card bg-card px-7 py-7">
+        <h2 className="font-serif text-section">No cover letter yet</h2>
+        <p className="text-sm text-muted">
+          This application was created without one. I&apos;ll write it from your tailored resume as it is now, changes included, so the
+          letter adds to it rather than repeating it.
+        </p>
+        <Button className="mt-1" aria-disabled={writing || undefined} onClick={() => !writing && onWrite()}>
+          {writing ? "Writing your cover letter…" : "Write a cover letter"}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function MissingDocument({ children }: { children: ReactNode }) {
   return (
     <div className="flex flex-1 justify-center overflow-auto bg-canvas px-10 pt-16 pb-16">

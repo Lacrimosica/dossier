@@ -1,9 +1,9 @@
 import { Fragment, type CSSProperties, type ReactNode } from "react";
 
-import type { PaperSize } from "@/generated/prisma/enums";
+import { MarkerScope, MarkerStyle, type PaperSize } from "@/generated/prisma/enums";
 import { cn } from "@/lib/cn";
 import { hasRightToLeft, type TextDirection } from "@/lib/document-language";
-import { CONTACT_SEPARATOR } from "@/lib/resume-content";
+import { CONTACT_SEPARATOR, contactHref } from "@/lib/resume-content";
 import { PAPER_SIZES, SIDEBAR, type ResolvedTheme } from "@/lib/themes";
 
 import styles from "./document.module.css";
@@ -47,9 +47,14 @@ function themeClasses(theme: ResolvedTheme) {
     theme.sideHeadings && styles.sideHeadings,
     theme.centered && styles.centered,
     theme.banner && styles.banner,
+    theme.boldHeader && styles.boldHeader,
     theme.timeline && styles.timeline,
+    theme.stacked && styles.stacked,
     theme.heading.marker === "bar" && styles.headingBar,
     theme.heading.marker === "band" && styles.headingBand,
+    theme.marker === MarkerStyle.LINE && styles.markLine,
+    theme.marker === MarkerStyle.TINT && styles.markTint,
+    theme.marker && theme.markerScope === MarkerScope.SECTIONS && styles.markSections,
   );
 }
 
@@ -107,6 +112,15 @@ export const plainUnit: UnitRenderer = ({ id, className, head, children }) => (
   </div>
 );
 
+/**
+ * Draws an employer's roles under its one heading (companyGroups): `ids` are
+ * its roles' units. The preview's lets the chat take them on together.
+ */
+export type GroupRenderer = (group: { ids: string[]; className?: string; children: ReactNode }) => ReactNode;
+
+/** An employer's roles as printed. */
+export const plainGroup: GroupRenderer = ({ className, children }) => <div className={className}>{children}</div>;
+
 /** A section with a themed title. */
 export function DocumentSection({ title, children }: { title: string; children: ReactNode }) {
   return (
@@ -125,14 +139,34 @@ export function Contact({ children }: { children: string }) {
   return <bdi dir={hasRightToLeft(children) ? undefined : "ltr"}>{children}</bdi>;
 }
 
-/** Contact details on one line, separated by "  ·  ". */
-export function ContactLine({ items }: { items: string[] }) {
+/**
+ * A link that shows its short address ("github.com/jane") and opens the full
+ * one, in the PDF too: recruiters click on screen, while ATS parsers and
+ * printed copies still get the address as text. It keeps the colour around
+ * it, so a theme doesn't turn blue and underlined. Without an href it's just
+ * the text.
+ */
+export function LinkText({ text, href, className }: { text: string; href: string | null; className?: string }) {
+  if (!href) return className ? <span className={className}><Contact>{text}</Contact></span> : <Contact>{text}</Contact>;
+  return (
+    // A web address opens beside the resume; an email or a phone number hands over to the app for it.
+    <a href={href} {...(/^https?:/.test(href) && { target: "_blank", rel: "noreferrer" })} className={cn(styles.textLink, className)}>
+      <Contact>{text}</Contact>
+    </a>
+  );
+}
+
+/** A contact detail that opens what it is: an email, a phone number or a web address. */
+export const ContactItem = ({ item }: { item: string }) => <LinkText text={item} href={contactHref(item)} />;
+
+/** Contact details on one line, separated by "  ·  " or the theme's separator. */
+export function ContactLine({ items, separator = CONTACT_SEPARATOR }: { items: string[]; separator?: string }) {
   return (
     <p className={styles.contactLine}>
       {items.map((item, index) => (
         <Fragment key={index}>
-          {index > 0 && CONTACT_SEPARATOR}
-          <Contact>{item}</Contact>
+          {index > 0 && separator}
+          <ContactItem item={item} />
         </Fragment>
       ))}
     </p>

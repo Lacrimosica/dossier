@@ -9,14 +9,18 @@ import { renderPdf } from "@/lib/pdf/render";
 import { prisma } from "@/lib/prisma";
 import type { ProfileData } from "@/lib/profile";
 import { pagesInWords } from "@/lib/settings";
-import { bulletLines, isPublicationUnit } from "@/lib/unit-text";
+import { bulletLines, isCourseUnit, isPublicationUnit } from "@/lib/unit-text";
 import { citationExcerpt } from "@/lib/citation";
 
 // "Resume length" (E10-10, SET-9): a new tailored resume that runs over its
 // page limit is trimmed once, when the application is created (decided 28
-// September 2026). Measured in the real PDF: the oldest roles go first, then
-// the last bullets of the oldest roles left, then the oldest projects, then
-// publications from the bottom of the list (#218). What's cut is kept on the
+// September 2026). Measured in the real PDF: courses go first, the least
+// relevant (the last) first, since tailoring lists them by relevance; then the
+// oldest roles, those under the last heading first when the roles are in
+// groups (.scratch/experience-groups), since tailoring puts the group that
+// matters most first, but never a career break, which would leave the gap it
+// explains; then the last bullets of the oldest roles left, then the
+// oldest projects, then publications from the bottom of the list (#218). What's cut is kept on the
 // document, so it can be put back.
 
 /** Enough for any resume: roles and bullets run out long before. */
@@ -33,6 +37,18 @@ function oldestFirst(units: Unit[], entries: { id: string; startYear: number | n
     .sort((a, b) => start.get(a.unit.id)! - start.get(b.unit.id)!);
 }
 
+/**
+ * Roles under the last heading first, keeping their order within it. The
+ * headings are in the order of their first role's unit, as the resume shows
+ * them; without groups, there's one and nothing moves.
+ */
+function lastGroupFirst<T extends { unit: Unit; index: number }>(roles: T[], profile: ProfileData): T[] {
+  const known = new Set(profile.experienceGroups.map((group) => group.id));
+  const groups = new Map(profile.experience.map((role) => [`experience:${role.id}`, role.groupId !== null && known.has(role.groupId) ? role.groupId : null]));
+  const headings = [...new Set(roles.toSorted((a, b) => a.index - b.index).map(({ unit }) => groups.get(unit.id)))];
+  return roles.toSorted((a, b) => headings.indexOf(groups.get(b.unit.id)) - headings.indexOf(groups.get(a.unit.id)));
+}
+
 const leaveOut = (units: Unit[], { unit, index }: { unit: Unit; index: number }): Cut => ({
   trimmed: { kind: "unit", unit, index },
   units: units.filter((_, position) => position !== index),
@@ -40,10 +56,16 @@ const leaveOut = (units: Unit[], { unit, index }: { unit: Unit; index: number })
 
 /** The next thing to leave out, or null when there's nothing left to cut. */
 export function nextCut(units: Unit[], profile: ProfileData): Cut | null {
-  const roles = oldestFirst(units, profile.experience, "experience:");
+  // A short course matters less than any role.
+  const course = units.findLastIndex((unit) => isCourseUnit(unit.id));
+  if (course >= 0) return leaveOut(units, { unit: units[course], index: course });
 
-  // The oldest role, while more than one is left.
-  if (roles.length > 1) return leaveOut(units, roles[0]);
+  const roles = lastGroupFirst(oldestFirst(units, profile.experience, "experience:"), profile);
+
+  // The oldest role, while more than one is left; a career break stays.
+  const breaks = new Set(profile.experience.filter((role) => role.careerBreak).map((role) => `experience:${role.id}`));
+  const jobs = roles.filter(({ unit }) => !breaks.has(unit.id));
+  if (jobs.length > 1) return leaveOut(units, jobs[0]);
   // Then the last bullet of the oldest role that has more than one.
   for (const { unit } of roles) {
     const lines = bulletLines(unit.text).split("\n");
@@ -129,6 +151,7 @@ export function describeTrim(trimmed: Trimmed, profile: ProfileData, fits: boole
     }
     const project = profile.projects.find((entry) => `project:${entry.id}` === cut.unit.id);
     if (project) return `Left out the ${project.name.trim() || "untitled"} project to fit ${limit}`;
+    if (isCourseUnit(cut.unit.id)) return `Left out the ${cut.unit.label.trim() || "untitled"} course to fit ${limit}`;
     if (isPublicationUnit(cut.unit.id)) return `Left out the publication “${citationExcerpt(cut.unit.text)}” to fit ${limit}`;
     const entry = profile.experience.find((role) => `experience:${role.id}` === cut.unit.id);
     const name = entry?.company.trim() || entry?.role.trim() || cut.unit.label;

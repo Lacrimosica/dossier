@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { cn } from "@/lib/cn";
 
 import type { Tab } from "./tabs";
@@ -20,6 +21,8 @@ export type ChatEntry = {
   /** A reply that changed units, which can be undone (E8-6). */
   canUndo: boolean;
   undone: boolean;
+  /** A reply that changed nothing because the profile lacks a fact, offering to add it there (.scratch/profile-backprop). */
+  declined?: boolean;
 };
 
 /** The unit the next message is about, picked with "Ask AI". */
@@ -47,6 +50,7 @@ export function RefinePanel({
   target,
   onClearTarget,
   onSend,
+  onClear,
   aiReady,
   focusRequest,
   children,
@@ -60,6 +64,8 @@ export function RefinePanel({
   onClearTarget: () => void;
   /** Resolves to whether the message was sent; the box keeps it otherwise. */
   onSend: (text: string) => Promise<boolean>;
+  /** Deletes the conversation, after the user confirms. */
+  onClear: () => void;
   aiReady: boolean;
   /** Goes up when the box should take focus, e.g. after "Ask AI". */
   focusRequest: number;
@@ -67,6 +73,7 @@ export function RefinePanel({
   children?: (message: ChatEntry) => ReactNode;
 }) {
   const [draft, setDraft] = useState("");
+  const [clearing, setClearing] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
@@ -86,9 +93,21 @@ export function RefinePanel({
     >
       <div className="flex h-[min(100dvh,680px)] flex-col @min-[780px]:h-full">
         <div className="flex flex-col gap-1 px-6 pt-[26px] pb-3.5">
-          <h2 id="refine-heading" className="text-[15px] font-medium">
-            Refine with AI
-          </h2>
+          <div className="flex items-baseline justify-between gap-3">
+            <h2 id="refine-heading" className="text-[15px] font-medium">
+              Refine with AI
+            </h2>
+            {messages.length > 0 && (
+              <button
+                type="button"
+                aria-disabled={thinking || undefined}
+                onClick={() => !thinking && setClearing(true)}
+                className="text-label text-muted underline underline-offset-3 hover:text-ink aria-disabled:cursor-not-allowed aria-disabled:no-underline"
+              >
+                Clear chat
+              </button>
+            )}
+          </div>
           <p className="text-meta leading-[1.45] text-muted">{SUBTITLES[tab]}</p>
         </div>
 
@@ -170,6 +189,14 @@ export function RefinePanel({
           </div>
         </div>
       </div>
+      <ConfirmDialog
+        open={clearing}
+        onOpenChange={setClearing}
+        title="Clear the chat?"
+        description="The conversation is deleted, so its changes can't be undone from here any more. Your documents keep every change."
+        confirmLabel="Clear chat"
+        onConfirm={onClear}
+      />
     </aside>
   );
 }
@@ -178,7 +205,7 @@ export function RefinePanel({
 function Bubble({ message }: { message: ChatEntry }) {
   if (message.role === "USER") {
     return (
-      <div className="max-w-[92%] rounded-card border border-primary bg-primary px-3.5 py-[11px] text-[13.5px] leading-[1.55] text-pretty whitespace-pre-wrap text-on-primary">
+      <div data-private className="max-w-[92%] rounded-card border border-primary bg-primary px-3.5 py-[11px] text-[13.5px] leading-[1.55] text-pretty whitespace-pre-wrap text-on-primary">
         {message.targetUnit && <p className="mb-1 text-xs opacity-70">About: {message.targetUnit}</p>}
         {message.text}
       </div>
@@ -187,7 +214,7 @@ function Bubble({ message }: { message: ChatEntry }) {
   const blocks = messageBlocks(message.text);
   const foot = message.opening && blocks.length > 1 && blocks.at(-1)?.kind === "text" ? blocks.pop() : null;
   return (
-    <div className="flex max-w-[92%] flex-col gap-2 rounded-card border border-line-card bg-card px-3.5 py-[11px] text-[13.5px] leading-[1.55] text-pretty">
+    <div data-private className="flex max-w-[92%] flex-col gap-2 rounded-card border border-line-card bg-card px-3.5 py-[11px] text-[13.5px] leading-[1.55] text-pretty">
       {blocks.map((block, index) =>
         block.kind === "list" ? (
           <ul key={index} className="flex list-disc flex-col gap-1 pl-[1.1em]">

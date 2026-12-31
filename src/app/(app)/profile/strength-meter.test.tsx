@@ -7,14 +7,14 @@ import { StrengthMeter } from "./strength-meter";
 
 const basics: ProfileData["basics"] = {
   ...(Object.fromEntries(BASICS_FIELDS.map((field) => [field, ""])) as Record<(typeof BASICS_FIELDS)[number], string>),
-  showAge: false,
+  birthOnResumes: "none",
 };
 
 describe("StrengthMeter", () => {
   it("is a labelled progress bar with the score and the hint", () => {
     render(
       <StrengthMeter
-        profile={{ basics: { ...basics, name: "Jane" }, skills: [], languages: [], experience: [{} as never], projects: [], education: [], publications: [], references: [], facts: [], photo: null }}
+        profile={{ basics: { ...basics, name: "Jane" }, skills: [], languages: [], interests: [], experience: [{} as never], skillGroups: [], skillTracks: [], experienceGroups: [], projects: [], education: [], courses: [], publications: [], references: [], facts: [], photo: null }}
       />,
     );
     const bar = screen.getByRole("progressbar", { name: "Profile strength" });

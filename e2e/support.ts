@@ -17,6 +17,9 @@ export const PASSWORD = "e2e-password";
 const PASSWORD_HASH = "argon2id:m=19456,t=2,p=1:wk-0a22NLDwpNVDMxLY9rw:x4bAXEh9EtlaTIqLiHwF_omyDOpcPtwPrV0_SJx_y2c";
 export const STORAGE_STATE = "e2e/.auth/state.json";
 
+/** The buttons that open a profile entry's card, without the ones that open a dialog, like the profile chat's. */
+export const entryCards = (page: Page) => page.locator("button[aria-expanded]:not([aria-haspopup])");
+
 /**
  * DATABASE_URL with "_e2e" added to the database name (or E2E_DATABASE_URL).
  * Refuses any other name, so the tests can never wipe real data.

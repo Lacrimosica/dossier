@@ -17,3 +17,5 @@ playwright-report
 test-results
 e2e/.auth
 data
+# Fetched fresh (and checked) in the build stage.
+public/photo-model

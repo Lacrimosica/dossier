@@ -4,16 +4,17 @@ import { describe, expect, it, vi } from "vitest";
 
 import { toast } from "@/components/toast";
 
-import { deleteEverything, startZippingPdfs, updateSettings } from "./actions";
+import { backUpNow, deleteEverything, startZippingPdfs, updateSettings } from "./actions";
 import { DataSection, type BackupStatus } from "./data-section";
 
-const backups: BackupStatus = { on: true, retentionDays: 14, dir: "/data/backups", lastRun: "today at 03:00", problem: null };
+const backups: BackupStatus = { on: true, retentionDays: 14, dir: "/data/backups", lastRun: "today at 03:00", lastManual: null, problem: null, files: [] };
 
 vi.mock("@/components/toast", () => ({ toast: vi.fn(), toastResult: (result: unknown) => result }));
 vi.mock("./actions", () => ({
   startZippingPdfs: vi.fn(async () => ({ ok: true, data: { jobId: "zip-1", documents: 12 } })),
   updateSettings: vi.fn(async () => ({ ok: true, data: null })),
   deleteEverything: vi.fn(async () => undefined),
+  backUpNow: vi.fn(async () => ({ ok: true, data: { name: "dossier-backup-manual-2026-11-09-141500.json" } })),
 }));
 const router = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
@@ -138,6 +139,57 @@ describe("Import (E10-6)", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("Back up now", () => {
+  it("writes a backup on request and names the file", async () => {
+    const user = userEvent.setup();
+    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+    expect(screen.getByText(/You haven't made one yet\./)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Back up now" }));
+    expect(backUpNow).toHaveBeenCalledWith({});
+    expect(toast).toHaveBeenLastCalledWith("Backed up as dossier-backup-manual-2026-11-09-141500.json.");
+    expect(router.refresh).toHaveBeenCalled();
+  });
+
+  it("works with nightly backups off, and says when it last ran", () => {
+    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={{ ...backups, on: false, lastManual: "today at 14:15" }} />);
+    expect(screen.getByRole("button", { name: "Back up now" })).toBeInTheDocument();
+    expect(screen.getByText(/Last one made today at 14:15\./)).toBeInTheDocument();
+  });
+
+  it("says why a backup failed", async () => {
+    vi.mocked(backUpNow).mockResolvedValueOnce({ ok: false, error: "The backup couldn't be written: EACCES" } as never);
+    const user = userEvent.setup();
+    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+    await user.click(screen.getByRole("button", { name: "Back up now" }));
+    expect(toast).toHaveBeenLastCalledWith("The backup couldn't be written: EACCES");
+  });
+});
+
+describe("Backups on this server", () => {
+  it("lists each backup with its kind, time and size, read-only", async () => {
+    const user = userEvent.setup();
+    const files: BackupStatus["files"] = [
+      { name: "dossier-backup-manual-2026-11-09-141500.json", reason: "manual", when: "today at 14:15", size: "2.1 MB" },
+      { name: "dossier-backup-nightly-2026-11-09-030000.json", reason: "nightly", when: "today at 03:00", size: "2.0 MB" },
+      { name: "dossier-backup-before-import-2026-11-01-120000.json", reason: "before-import", when: "on 1 Nov at 12:00", size: "1.9 MB" },
+    ];
+    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={{ ...backups, files }} />);
+    await user.click(screen.getByText("Show 3 backups"));
+    const items = screen.getAllByRole("listitem");
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Manualtoday at 14:152.1 MBdossier-backup-manual-2026-11-09-141500.json",
+      "Nightlytoday at 03:002.0 MBdossier-backup-nightly-2026-11-09-030000.json",
+      "Before importon 1 Nov at 12:001.9 MBdossier-backup-before-import-2026-11-01-120000.json",
+    ]);
+    expect(items[0]!.querySelector("button, a")).toBeNull();
+  });
+
+  it("says when there are none", () => {
+    render(<DataSection jobRetentionHours={24} hasApiKey={false} exportName="x.json" backups={backups} />);
+    expect(screen.getByText("There aren't any yet.")).toBeInTheDocument();
   });
 });
 

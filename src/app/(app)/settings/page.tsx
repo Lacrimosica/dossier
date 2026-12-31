@@ -6,8 +6,8 @@ import { jobSearchView, loadJobSearchConfig } from "@/lib/job-search/config";
 import { COUNTRIES } from "@/lib/job-search/countries";
 import { loadSearch } from "@/lib/posting-searches";
 import { providerOption } from "@/lib/ai/provider-options";
-import { lastNightlyBackup } from "@/lib/backup-schedule";
-import { backupsDir } from "@/lib/backups";
+import { lastManualBackup, lastNightlyBackup } from "@/lib/backup-schedule";
+import { backupReason, backupsDir, listBackups } from "@/lib/backups";
 import { mcpUrl } from "@/lib/connector/oauth";
 import { exportFileName } from "@/lib/data-export";
 import { formatShortDate } from "@/lib/dates";
@@ -17,9 +17,10 @@ import { loadGoogleClientConfig, redirectUri } from "@/lib/google/oauth";
 import { lastKnownTimeZone, userTimeZone } from "@/lib/time-zone";
 import { appVersion } from "@/lib/version";
 import { prisma } from "@/lib/prisma";
-import { loadProfileName } from "@/lib/profile-data";
+import { loadProfileName, loadSignature } from "@/lib/profile-data";
 import { scoringProblem } from "@/lib/scoring";
 import { loadScoringConfig, scoringView } from "@/lib/scoring/config";
+import { activeFooter, footerVersions } from "@/lib/settings";
 import { loadSettings } from "@/lib/settings-data";
 import { availableUpdate } from "@/lib/update-check";
 import { USAGE_PING_HOST, usagePingChoice } from "@/lib/usage-ping";
@@ -112,6 +113,13 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             retentionDays: env.DOSSIER_BACKUP_RETENTION_DAYS,
             dir: backupsDir(),
             lastRun: whenRan(await lastNightlyBackup()),
+            lastManual: whenRan(await lastManualBackup()),
+            files: (await listBackups()).map((file) => ({
+              name: file.name,
+              reason: backupReason(file.name),
+              when: whenRan(file.modified) ?? "",
+              size: formatBytes(file.size),
+            })),
             problem: settings.backupProblem,
           }}
           jobRetentionHours={settings.jobRetentionHours}
@@ -129,8 +137,14 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
             fileNamePattern: settings.fileNamePattern,
             includeRefs: settings.includeRefs,
             pageLimit: settings.pageLimit,
+            roleLocations: settings.roleLocations,
+            privacyConsent: settings.privacyConsent,
+            footers: footerVersions(settings),
+            footerId: activeFooter(settings).id,
           }}
           preview={await filePreview()}
+          signature={await loadSignature()}
+          city={(await prisma.profileField.findUnique({ where: { key: "city" } }))?.value ?? ""}
         />
       ) : (
         <AboutSection

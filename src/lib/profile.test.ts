@@ -9,9 +9,13 @@ import {
   byStartDateDesc,
   inEntryOrder,
   fieldsFromBasics,
+  interestsFromValue,
   filledBasics,
   formatDateRange,
+  formatDuration,
+  formatLength,
   formatMonthYear,
+  formatPeriod,
   LANGUAGE_LEVELS,
   languageLevelLabel,
   profileStrength,
@@ -63,10 +67,56 @@ describe("dates", () => {
     expect(formatDateRange(span({}))).toBe("");
   });
 
+  it("writes dates as a theme's Date format says: month name, numeric month, or the year alone", () => {
+    const sepToMay = span({ startYear: 2015, startMonth: 9, endYear: 2018, endMonth: 5 });
+    expect(formatDateRange(sepToMay, { format: "NUMERIC" })).toBe("09/2015 – 05/2018");
+    expect(formatDateRange(sepToMay, { format: "NUMERIC", locale: "nl" })).toBe("09-2015 – 05-2018");
+    expect(formatDateRange(sepToMay, { format: "YEAR" })).toBe("2015 – 2018");
+    expect(formatMonthYear(2013, null, { format: "NUMERIC" })).toBe("2013");
+    // Both ends the same year read as one.
+    expect(formatDateRange(span({ startYear: 2020, startMonth: 2, endYear: 2020, endMonth: 9 }), { format: "YEAR" })).toBe("2020");
+  });
+
+  it("tells how long a role lasted, both months counted, up to today while it's ongoing", () => {
+    const today = new Date(2026, 10, 9);
+    expect(formatLength(span({ startYear: 2015, startMonth: 9, endYear: 2018, endMonth: 5 }))).toBe("2 yrs 9 mths");
+    expect(formatLength(span({ startYear: 2020, startMonth: 1, endYear: 2020, endMonth: 12 }))).toBe("1 yr");
+    expect(formatLength(span({ startYear: 2026, startMonth: 3, current: true }), { today })).toBe("9 mths");
+    expect(formatLength(span({ startYear: 2015, startMonth: 9, endYear: 2018, endMonth: 5 }), { locale: "de" })).toBe("2 J, 9 Mon.");
+    // Years alone only count whole years, and say nothing under one.
+    expect(formatLength(span({ startYear: 2013, endYear: 2015 }))).toBe("2 yrs");
+    expect(formatLength(span({ startYear: 2013, endYear: 2013 }))).toBe("");
+    expect(formatLength(span({ startYear: 2013 }))).toBe("");
+  });
+
+  it("shows a role's dates, its length, or both, as the theme's Period says", () => {
+    const role = span({ startYear: 2015, startMonth: 9, endYear: 2018, endMonth: 5 });
+    expect(formatPeriod(role)).toBe("Sep 2015 – May 2018");
+    expect(formatPeriod(role, { display: "LENGTH" })).toBe("2 yrs 9 mths");
+    expect(formatPeriod(role, { display: "BOTH", format: "YEAR" })).toBe("2015 – 2018 · 2 yrs 9 mths");
+    // Without a length to tell, the dates stand in.
+    expect(formatPeriod(span({ startYear: 2013 }), { display: "LENGTH" })).toBe("2013");
+  });
+
   it("uses the current flag instead of an end date", () => {
     expect(formatDateRange(span({ startYear: 2021, endYear: 2022, current: true }))).toBe(
       "2021 – Present",
     );
+  });
+
+  it("puts a course's length in the document's language", () => {
+    expect(formatDuration(" 16 hours ")).toBe("16 hours");
+    expect(formatDuration("6 hours", { locale: "de" })).toBe("6 Stunden");
+    expect(formatDuration("6h", { locale: "nl" })).toBe("6 uur");
+    expect(formatDuration("1,5 Tage", { locale: "en" })).toBe("1.5 days");
+    expect(formatDuration("3 Wochen", { locale: "fr" })).toBe("3 semaines");
+    expect(formatDuration("1 hrs.", { locale: "en" })).toBe("1 hour");
+  });
+
+  it("leaves a course's length as typed when it isn't a number and a unit", () => {
+    expect(formatDuration("6 weekend sessions", { locale: "de" })).toBe("6 weekend sessions");
+    expect(formatDuration("Two days", { locale: "de" })).toBe("Two days");
+    expect(formatDuration("")).toBe("");
   });
 
   it("formats month names and 'Present' in the document's language", () => {
@@ -164,18 +214,25 @@ describe("stored basics", () => {
     ...(Object.fromEntries(BASICS_FIELDS.map((field) => [field, ""])) as Record<(typeof BASICS_FIELDS)[number], string>),
     name: "Jane Doe",
     dob: "1992-04-18",
-    showAge: true,
+    birthOnResumes: "date" as const,
   };
 
   it("stores filled-in fields as text and marks empty ones for removal", () => {
-    expect(fieldsFromBasics(basics)).toMatchObject({ name: "Jane Doe", dob: "1992-04-18", showAge: "true", email: null });
-    expect(fieldsFromBasics({ ...basics, showAge: false }).showAge).toBeNull();
+    expect(fieldsFromBasics(basics)).toMatchObject({ name: "Jane Doe", dob: "1992-04-18", birthOnResumes: "date", email: null });
+    expect(fieldsFromBasics({ ...basics, birthOnResumes: "none" }).birthOnResumes).toBeNull();
+  });
+
+  it("reads an old profile's show-age switch as showing the age, and removes it on save", () => {
+    expect(basicsFromFields([{ key: "showAge", value: "true" }]).birthOnResumes).toBe("age");
+    expect(basicsFromFields([{ key: "showAge", value: "false" }]).birthOnResumes).toBe("none");
+    expect(basicsFromFields([{ key: "showAge", value: "true" }, { key: "birthOnResumes", value: "date" }]).birthOnResumes).toBe("date");
+    expect(fieldsFromBasics(basics).showAge).toBeNull();
   });
 
   it("reads them back, with missing keys empty and unknown ones ignored", () => {
     const rows = Object.entries(fieldsFromBasics(basics)).flatMap(([key, value]) => (value === null ? [] : [{ key, value }]));
     expect(basicsFromFields(rows)).toEqual(basics);
-    expect(basicsFromFields([{ key: "nickname", value: "Lee" }])).toEqual({ ...basics, name: "", dob: "", showAge: false });
+    expect(basicsFromFields([{ key: "nickname", value: "Lee" }])).toEqual({ ...basics, name: "", dob: "", birthOnResumes: "none" });
   });
 });
 
@@ -190,3 +247,9 @@ describe("inEntryOrder (E4-9)", () => {
   });
 });
 
+describe("interests", () => {
+  it("reads one per line, trimmed, without blanks or repeats in any case", () => {
+    expect(interestsFromValue("Bouldering\n  \n Chess \nbouldering")).toEqual(["Bouldering", "Chess"]);
+    expect(interestsFromValue(undefined)).toEqual([]);
+  });
+});

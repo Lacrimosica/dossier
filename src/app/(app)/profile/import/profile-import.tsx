@@ -108,8 +108,15 @@ export function ProfileImport({
   async function apply(mode: ImportMode) {
     if (!jobId) return;
     setApplying(true);
-    const result = toastResult(await applyProfileImport({ jobId, mode }));
+    const result = await applyProfileImport({ jobId, mode });
     setApplying(false);
+    // A merge is where duplicates come from, so its toast offers a review
+    // straight away (.scratch/profile-review, user story 24).
+    if (result.ok && mode === "merge" && result.toast) {
+      toast(result.toast, { action: { label: "Review my profile", onClick: () => router.push("/profile/review") } });
+    } else {
+      toastResult(result);
+    }
     if (result.ok) router.push("/profile");
   }
 
@@ -196,7 +203,7 @@ export function ProfileImport({
               open={confirmReplace}
               onOpenChange={setConfirmReplace}
               title="Replace your profile?"
-              description="Your basics, skills, languages, roles, projects, education, publications and references are removed first; then your profile holds exactly what was read from the resume. Your applications and their documents stay as they are."
+              description="Your basics, skills, languages, interests, roles, projects, education, courses, publications and references are removed first; then your profile holds exactly what was read from the resume. Your applications and their documents stay as they are."
               confirmLabel="Replace my profile"
               onConfirm={() => void apply("replace")}
             />
@@ -265,6 +272,18 @@ function Preview({ profile }: { profile: ImportedProfile }) {
         </Section>
       )}
 
+      {profile.interests.length > 0 && (
+        <Section title="Interests">
+          <ul className="flex flex-wrap gap-2 text-sm">
+            {profile.interests.map((interest) => (
+              <li key={interest} className="rounded-full border border-line-field bg-input px-3 py-1">
+                {interest}
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
       {profile.experience.length > 0 && (
         <Section title="Experience">
           {profile.experience.map((entry, index) => (
@@ -316,7 +335,22 @@ function Preview({ profile }: { profile: ImportedProfile }) {
             <Entry
               key={index}
               title={[entry.degree, entry.school].filter(Boolean).join(" · ")}
-              meta={formatDateRange(entry)}
+              meta={[entry.location, formatDateRange(entry)].filter(Boolean).join(" · ")}
+              unverified={entry.unverified}
+            >
+              {entry.notes && <p>{entry.notes}</p>}
+            </Entry>
+          ))}
+        </Section>
+      )}
+
+      {profile.courses.length > 0 && (
+        <Section title="Courses & certificates">
+          {profile.courses.map((entry, index) => (
+            <Entry
+              key={index}
+              title={[entry.name, entry.provider].filter(Boolean).join(" · ")}
+              meta={[formatDateRange({ ...entry, current: false }), entry.duration, entry.link].filter(Boolean).join(" · ")}
               unverified={entry.unverified}
             >
               {entry.notes && <p>{entry.notes}</p>}

@@ -1,3 +1,4 @@
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 
 import { portraitPng, resetData, sql } from "./support";
@@ -75,6 +76,48 @@ test("takes the theme builder's shape and position", async ({ page }) => {
   expect(theme).toEqual({ photoShape: "PORTRAIT", photoPosition: "SIDEBAR" });
 });
 
+// The real background remover, from this server's public/photo-model/: the
+// only test of its WebAssembly under the CSP. It checks the flow, not how
+// well it cuts the synthetic portrait; on a CPU it takes a while.
+test("removes the background in the browser, and a theme puts the cutout on white (photo-background spec)", async ({ page }) => {
+  test.setTimeout(240_000);
+  await page.goto("/profile");
+  await page.getByRole("button", { name: "Remove background" }).click();
+  const dialog = page.getByRole("dialog", { name: "Remove the background" });
+  await expect(dialog.getByRole("status")).toHaveText(/Getting the background remover ready|Removing the background/);
+  const { violations } = await new AxeBuilder({ page }).include("[role=dialog]").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+  expect(violations.filter((violation) => violation.impact === "serious" || violation.impact === "critical").map((violation) => violation.id)).toEqual([]);
+  const keep = dialog.getByRole("button", { name: "Keep cutout" });
+  await expect(keep).toBeEnabled({ timeout: 200_000 });
+  await expect(dialog.getByRole("img", { name: "Your photo without its background" })).toHaveAttribute("src", /^data:image\/webp;base64,/);
+  await keep.click();
+  await expect(dialog).toBeHidden();
+  await expect(page.getByRole("img", { name: "Your photo, without its background" })).toBeVisible();
+  const [cutout] = await sql<{ value: string }>(`SELECT value FROM "ProfileField" WHERE key = 'photoCutout'`);
+  expect(cutout.value).toMatch(/^data:image\/webp;base64,/);
+
+  await page.goto("/resume");
+  const resume = page.getByRole("article", { name: "Resume" });
+  await expect(resume.getByRole("img", { name: "Jane Doe" })).toHaveAttribute("src", /^data:image\/jpeg/);
+  await page.getByRole("tab", { name: "Customize" }).click();
+  await page.getByRole("radiogroup", { name: "Photo background" }).getByRole("radio", { name: "White" }).click();
+  const photo = resume.getByRole("img", { name: "Jane Doe" });
+  await expect(photo).toHaveAttribute("src", /^data:image\/webp/);
+  expect(await photo.evaluate((image) => getComputedStyle(image).backgroundColor)).toBe("rgb(255, 255, 255)");
+  await page.getByRole("button", { name: "Save theme" }).click();
+  await expect(page.getByText("In use: My theme")).toBeVisible();
+  const [theme] = await sql<{ photoBackground: string }>(`SELECT "photoBackground" FROM "Theme" WHERE name = 'My theme'`);
+  expect(theme.photoBackground).toBe("WHITE");
+  expect(await pdfHasImage(page, "/api/pdf?doc=base")).toBe(true);
+
+  // Back to the original: resumes show the photo as taken, whatever the theme says.
+  await page.goto("/profile");
+  await page.getByRole("button", { name: "Use original" }).click();
+  await expect(page.getByRole("img", { name: "Your photo" })).toBeVisible();
+  await page.goto("/resume");
+  await expect(page.getByRole("article", { name: "Resume" }).getByRole("img", { name: "Jane Doe" })).toHaveAttribute("src", /^data:image\/jpeg/);
+});
+
 test("keeps the photo off resumes, and puts it on one application's", async ({ page }) => {
   await page.goto("/profile");
   await page.getByLabel("Show on resumes").uncheck();
@@ -97,7 +140,7 @@ test("keeps the photo off resumes, and puts it on one application's", async ({ p
 
 test("removes the photo, and Undo puts it back", async ({ page }) => {
   await page.goto("/profile");
-  await page.getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(page.getByRole("button", { name: "Add a photo" })).toBeVisible();
   await page.getByRole("button", { name: "Undo" }).click();
   await expect(page.getByRole("img", { name: "Your photo" })).toBeVisible();
@@ -106,7 +149,7 @@ test("removes the photo, and Undo puts it back", async ({ page }) => {
   // As it was: still off resumes.
   await expect(page.getByLabel("Show on resumes")).not.toBeChecked();
 
-  await page.getByRole("button", { name: "Remove" }).click();
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(page.getByRole("button", { name: "Add a photo" })).toBeVisible();
   await expect.poll(async () => (await sql(`SELECT key FROM "ProfileField" WHERE key LIKE 'photo%'`)).length).toBe(0);
 });

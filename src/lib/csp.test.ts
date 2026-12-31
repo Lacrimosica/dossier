@@ -5,11 +5,13 @@ import { contentSecurityPolicy, createNonce } from "./csp";
 describe("contentSecurityPolicy (E11-5)", () => {
   it("allows scripts only with the nonce, and nothing from other hosts", () => {
     const policy = contentSecurityPolicy("abc");
-    expect(policy).toContain("script-src 'self' 'nonce-abc' 'strict-dynamic'");
+    expect(policy).toContain("script-src 'self' 'nonce-abc' 'strict-dynamic';");
     expect(policy).toContain("default-src 'self'");
     expect(policy).toContain("frame-ancestors 'none'");
     expect(policy).toContain("object-src 'none'");
     expect(policy).not.toContain("unsafe-eval");
+    // The background remover's worker (photo-background spec), from Dossier only.
+    expect(policy).toContain("worker-src 'self';");
     expect(policy).not.toContain("upgrade-insecure-requests");
   });
 

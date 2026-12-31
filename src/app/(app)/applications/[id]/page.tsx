@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { cache } from "react";
 
 import { activityTimeline } from "@/lib/activity";
@@ -11,12 +12,14 @@ import { refineJobKey } from "@/lib/jobs/refine";
 import { regenerateUnitJob, unitJobKey } from "@/lib/jobs/regenerate-unit";
 import { findUnfinishedJobs } from "@/lib/jobs/runner";
 import { emailJobKey } from "@/lib/jobs/write-email";
+import { letterJobKey } from "@/lib/jobs/write-letter";
 import { googleConnection } from "@/lib/google/account";
 import { pullInterviewEvents } from "@/lib/google/availability";
 import { loadConversation } from "@/lib/google/inbox-data";
 import { refineSuggestions } from "@/lib/refine-suggestions";
 import { loadThemes } from "@/lib/theme-data";
 import { userTimeZone } from "@/lib/time-zone";
+import { parsePrivacyMode, PRIVACY_COOKIE } from "@/lib/ui-preferences";
 
 import { ApplicationView } from "./application-view";
 import { metaLine } from "./meta";
@@ -32,6 +35,8 @@ const pullCalendar = cache((id: string) => pullInterviewEvents({ applicationId: 
 export async function generateMetadata({ params }: PageProps<"/applications/[id]">): Promise<Metadata> {
   const { id } = await params;
   await pullCalendar(id);
+  // The browser tab is as easy to read over a shoulder as the page.
+  if (parsePrivacyMode((await cookies()).get(PRIVACY_COOKIE)?.value)) return { title: "Application" };
   const application = await loadApplication(id);
   return { title: application.title.trim() || "Untitled application" };
 }
@@ -40,13 +45,14 @@ export async function generateMetadata({ params }: PageProps<"/applications/[id]
 export default async function ApplicationPage({ params, searchParams }: PageProps<"/applications/[id]">) {
   const [{ id }, { tab }] = await Promise.all([params, searchParams]);
   await pullCalendar(id);
-  const [{ application, profile, settings, extracted, resume, letter, email, includeReferences, letterDate }, aiReady, unitJobs, refineJobs, emailJobs, timeZone, google, emails, themes] =
+  const [{ application, profile, settings, extracted, resume, letter, email, includeReferences, showLocations, footer, footerWhenOn, signatureDate, letterDate }, aiReady, unitJobs, refineJobs, emailJobs, letterJobs, timeZone, google, emails, themes] =
     await Promise.all([
       loadDocuments(id),
       isAiConfigured(),
       findUnfinishedJobs(unitJobKey(id)),
       findUnfinishedJobs(refineJobKey(id)),
       findUnfinishedJobs(emailJobKey(id)),
+      findUnfinishedJobs(letterJobKey(id)),
       userTimeZone(),
       googleConnection(),
       loadConversation(id),
@@ -64,10 +70,11 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
       opening: index === 0 && message.role === "AI" && !message.writtenWith,
       canUndo: message.role === "AI" && (readJson(editsSchema, message.edits)?.length ?? 0) > 0,
       undone: message.undone,
+      declined: message.role === "AI" && message.declined,
     }))
     // Settings → "Show what changed" off hides the list of what was tailored (SET-5).
     .filter((message) => settings.showDiff || !message.opening);
-  const { title, company, location, status, tone, language, followThemeLayout, showPhoto, nextInterviewAt } = application;
+  const { title, company, location, status, tone, language, followThemeLayout, showPhoto, profileGroupOrder, companySkills, skillCategories, nextInterviewAt } = application;
   // Units still being rewritten, so a reload keeps showing it.
   const rewriting = unitJobs.flatMap((job) => {
     const input = regenerateUnitJob.input.safeParse(job.input);
@@ -89,6 +96,13 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
         language,
         followThemeLayout,
         showPhoto,
+        showLocations,
+        showFooter: footer !== null,
+        signatureDate: signatureDate.toISOString().slice(0, 10),
+        signatureDatePicked: application.signatureDate !== null,
+        profileGroupOrder,
+        companySkills,
+        skillCategories,
         archived: application.archivedAt !== null,
         awaitingReview: application.awaitingReview,
         nextInterviewAt,
@@ -107,6 +121,7 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
       meta={metaLine(application)}
       resume={resume}
       letter={letter}
+      writingLetter={letterJobs.at(-1)?.id ?? null}
       themes={themes}
       baseThemeId={settings.baseThemeId}
       email={email}
@@ -131,6 +146,9 @@ export default async function ApplicationPage({ params, searchParams }: PageProp
       paper={settings.paper}
       dateFormat={settings.dateFormat}
       includeReferences={includeReferences}
+      footer={footerWhenOn}
+      strict={settings.strict}
+      resumeLanguage={settings.resumeLanguage}
       letterDate={letterDate}
       score={match && match.items.length > 0 ? matchScore(match) : null}
       initialTab={tabFrom(tab)}

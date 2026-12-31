@@ -1,6 +1,8 @@
-import type { Extracted, Unit } from "@/lib/application-data";
+import type { Extracted, Match, Unit } from "@/lib/application-data";
 import { citationText } from "@/lib/citation";
+import { languageNames } from "@/lib/languages";
 import { experienceMonths, formatDateRange, languageLevelLabel, type ProfileData } from "@/lib/profile";
+import { isGroupUnit } from "@/lib/unit-text";
 
 // The fact guard (E6-6, PRD §7, §12 "zero invented facts"): after each
 // generation, the names, numbers, percentages, years and credentials in the
@@ -67,9 +69,14 @@ export function sourcesFor(profile: ProfileData, extracted: Extracted | null, po
     basics.name, basics.headline, basics.city, basics.country, basics.summary,
     ...profile.skills.map((skill) => skill.name),
     ...profile.languages.map((language) => `${language.name} ${languageLevelLabel(language.level)}`),
+    // A document in another language names them in its own words: "Inglese" (.scratch/language-codes).
+    ...profile.languages.flatMap((language) => (language.code ? languageNames(language.code) : [])),
+    ...profile.interests,
     ...profile.experience.flatMap((entry) => [entry.role, entry.company, entry.location, entry.descriptor, formatDateRange(entry), entry.bullets]),
     ...profile.projects.flatMap((entry) => [entry.name, entry.link, formatDateRange(entry), entry.bullets]),
-    ...profile.education.flatMap((entry) => [entry.degree, entry.school, formatDateRange(entry), entry.notes]),
+    ...profile.education.flatMap((entry) => [entry.degree, entry.school, entry.location, formatDateRange(entry), entry.notes]),
+    // Every course backs what's said about it, including those kept off resumes: the profile says they happened.
+    ...profile.courses.flatMap((entry) => [entry.name, entry.provider, entry.duration, formatDateRange({ ...entry, current: false }), entry.notes]),
     // The candidate's own citations back what's said about their work (#218).
     ...profile.publications.map((entry) => citationText(entry.citation)),
     ...profile.references.flatMap((reference) => [reference.name, reference.relation, reference.company]),
@@ -82,11 +89,14 @@ export function sourcesFor(profile: ProfileData, extracted: Extracted | null, po
   return factSources(parts);
 }
 
-/** Where sentences start: capitals there are grammar, not names. */
+/**
+ * Where sentences start: capitals there are grammar, not names. So does a
+ * headline's focus after " · " ("Data Engineer · Streaming and analytics").
+ */
 function sentenceStarts(text: string): Set<number> {
   const starts = new Set<number>([0]);
   // Trimmed: blank lines at the end, which models sometimes write by the thousand, would make this search slow.
-  for (const match of text.trimEnd().matchAll(/(?:[.!?:;]["”’)]?\s+|\n)\s*(?:[-*•·]\s+)?(?=\S)/g)) starts.add(match.index + match[0].length);
+  for (const match of text.trimEnd().matchAll(/(?:[.!?:;]["”’)]?\s+|\n|\s·)\s*(?:[-*•·]\s+)?(?=\S)/g)) starts.add(match.index + match[0].length);
   return starts;
 }
 
@@ -130,13 +140,14 @@ export function unverifiedFacts(text: string, sources: FactSources): string[] {
 
 /**
  * Checks each unit and notes what couldn't be backed on the unit itself.
- * Units built from the profile in code (skills, languages, the sign-off)
+ * Units built from the profile in code (skills, languages, interests, the sign-off)
  * aren't checked.
  */
 export function guardUnits(units: Unit[], sources: FactSources): Unit[] {
   return units.map(({ id, label, text }) => {
     const unit = { id, label, text };
-    if (["skills", "languages", "sign-off"].includes(id)) return unit;
+    // An experience group's heading is a heading, not a claim, and a translated one never matches the profile.
+    if (["skills", "languages", "interests", "sign-off"].includes(id) || isGroupUnit(id)) return unit;
     const unverified = unverifiedFacts(text, sources);
     return unverified.length > 0 ? { ...unit, unverified } : unit;
   });
@@ -151,4 +162,24 @@ export function guardSources(
   today = new Date(),
 ): FactSources {
   return sourcesFor(profile, extracted, [posting, ...facts].join("\n"), Math.floor(experienceMonths(profile, today) / 12));
+}
+
+/**
+ * What backs a claim on the resume (.scratch/resume-tailoring): as above, but
+ * of the posting only the job's details and the skills the match found in the
+ * profile, by the posting's name for them ("PostgreSQL" for "Postgres"). A tool
+ * the posting asks for and the profile lacks is the claim most worth catching,
+ * so the posting's text never backs one. Letters and emails keep guardSources:
+ * talking about the company is their job.
+ */
+export function claimSources(
+  profile: ProfileData,
+  extracted: Extracted | null,
+  match: Match | null,
+  facts: string[] = [],
+  today = new Date(),
+): FactSources {
+  const found = new Set(match?.items.filter((item) => item.result !== "gap").map((item) => item.requirement));
+  const skills = extracted?.requirements.flatMap((requirement) => (found.has(requirement.text) && requirement.skill ? [requirement.skill] : [])) ?? [];
+  return sourcesFor(profile, extracted, [...skills, ...facts].join("\n"), Math.floor(experienceMonths(profile, today) / 12));
 }

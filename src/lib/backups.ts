@@ -10,7 +10,9 @@ import { prisma } from "@/lib/prisma";
 // Backups (E10-6, E10-7): exports written to DOSSIER_DATA_DIR/backups. They
 // never hold the API key in plain text.
 
-export type BackupReason = "before-import" | "nightly";
+// "manual" is Back up now in Settings: its own name, so it's told apart
+// from the nightly ones and doesn't count as the night's run.
+export type BackupReason = "before-import" | "nightly" | "manual";
 
 export const backupsDir = () => path.join(env.DOSSIER_DATA_DIR, "backups");
 
@@ -32,10 +34,20 @@ export async function writeBackup(reason: BackupReason, now = new Date()): Promi
   return name;
 }
 
+/** Which kind of backup a file is, from its name; null for one we didn't write. */
+export function backupReason(name: string): BackupReason | null {
+  return name.match(/^dossier-backup-(before-import|nightly|manual)-/)?.[1] as BackupReason | undefined ?? null;
+}
+
 /** The backup files, newest first. */
-export async function listBackups(): Promise<{ name: string; modified: Date }[]> {
+export async function listBackups(): Promise<{ name: string; modified: Date; size: number }[]> {
   const names = (await readdir(backupsDir()).catch(() => [])).filter((name) => /^dossier-backup-.*\.json$/.test(name));
-  const files = await Promise.all(names.map(async (name) => ({ name, modified: (await stat(path.join(backupsDir(), name))).mtime })));
+  const files = await Promise.all(
+    names.map(async (name) => {
+      const { mtime, size } = await stat(path.join(backupsDir(), name));
+      return { name, modified: mtime, size };
+    }),
+  );
   return files.sort((a, b) => b.modified.getTime() - a.modified.getTime());
 }
 
