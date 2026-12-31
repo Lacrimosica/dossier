@@ -16,6 +16,7 @@ import type { ProfileData } from "@/lib/profile";
 import { loadProfile } from "@/lib/profile-data";
 import { maxPages, type SettingsData } from "@/lib/settings";
 import { loadSettings } from "@/lib/settings-data";
+import { hasSkillLabels } from "@/lib/skill-groups";
 
 // Creating an application from finished documents (E7-6), shared by New
 // application and the job agent (E16-5): the Draft application, its resume
@@ -152,6 +153,11 @@ export async function createApplicationFromDocuments({ reading, documents, match
         language,
         // Tailoring's answer to "Does this posting care where you've worked?"; null follows the setting.
         showLocations: documents.showLocations ?? null,
+        // Skills in groups print a line per group (#280); the Skill categories switch turns it off.
+        skillCategories: hasSkillLabels(
+          documents.resume.find((unit) => unit.id === "skills")?.text ?? "",
+          profile.skillGroups.map((group) => group.name),
+        ),
         documents: {
           create: [
             // Each starts its history with the first draft (E8-10).

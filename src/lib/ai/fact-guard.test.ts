@@ -95,9 +95,11 @@ describe("claimSources (.scratch/resume-tailoring)", () => {
     ],
   };
   const today = new Date(2026, 8, 28);
+  // Without the line about Northwind's "European carriers", which would back Europe itself.
+  const plain = { ...profile, experience: profile.experience.map((entry) => ({ ...entry, descriptor: "" })) };
 
   it("backs the job's details and the skills the match found, by the posting's names, but not the posting's other words", () => {
-    const sources = claimSources(profile, asked, match, [], today);
+    const sources = claimSources(plain, asked, match, [], today);
     expect(unverifiedFacts("Senior Product Designer for Ledgerly in Amsterdam", sources)).toEqual([]);
     expect(unverifiedFacts("Prototyped in FigJam, provisioned with Terraform, deployed on Kubernetes", sources)).toEqual(["Kubernetes"]);
     expect(unverifiedFacts("Paid small businesses across Europe", sources)).toEqual(["Europe"]);
@@ -106,6 +108,14 @@ describe("claimSources (.scratch/resume-tailoring)", () => {
 
   it("backs no skill without a match, and takes the facts", () => {
     expect(unverifiedFacts("Prototyped in FigJam at Klarna", claimSources(profile, asked, null, ["A year at Klarna."], today))).toEqual(["FigJam"]);
+  });
+});
+
+describe("the fact guard on runaway output", () => {
+  it("reads text ending in thousands of blank lines quickly", () => {
+    const started = performance.now();
+    expect(check(`Led the redesign at Northwind Logistics.${"\n".repeat(100_000)}`)).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(500);
   });
 });
 

@@ -75,8 +75,9 @@ const jsonList = (value: unknown) => (Array.isArray(value) ? value : []) as Pris
 /**
  * Replaces all user data with the export's, in one transaction. Each saved
  * key (the AI provider's, the job sources') stays as it is unless the file
- * carries one, which is then encrypted with this server's secret. The
- * install's own settings (the usage ping's) stay as they are.
+ * carries one, which is then encrypted with this server's secret; the
+ * TypeSafe key, which exports never carry, always stays. The install's own
+ * settings (the usage ping's) stay as they are.
  */
 export async function importExport(db: PrismaClient, data: DossierExport): Promise<void> {
   const { profile, themes, settings, applications, postings, searches, agentCandidates, startups, startupBlocks, apiKey, jobSourceKeys } = data;
@@ -124,13 +125,14 @@ export async function importExport(db: PrismaClient, data: DossierExport): Promi
       await tx.profileField.createMany({ data: profile.fields });
       await tx.skillTrack.createMany({ data: profile.skillTracks });
       // A group whose field isn't in the file, or a skill whose group isn't, goes without one.
+      const { skills, skillGroups } = importedSkillGroups(profile);
       const trackIds = new Set(profile.skillTracks.map((track) => track.id));
       await tx.skillGroup.createMany({
-        data: profile.skillGroups.map((group) => ({ ...group, trackId: group.trackId !== null && trackIds.has(group.trackId) ? group.trackId : null })),
+        data: skillGroups.map((group) => ({ ...group, trackId: group.trackId !== null && trackIds.has(group.trackId) ? group.trackId : null })),
       });
-      const skillGroupIds = new Set(profile.skillGroups.map((group) => group.id));
+      const skillGroupIds = new Set(skillGroups.map((group) => group.id));
       await tx.skill.createMany({
-        data: profile.skills.map((skill) => ({ ...skill, groupId: skill.groupId !== null && skillGroupIds.has(skill.groupId) ? skill.groupId : null })),
+        data: skills.map((skill) => ({ ...skill, groupId: skill.groupId !== null && skillGroupIds.has(skill.groupId) ? skill.groupId : null })),
       });
       await tx.language.createMany({ data: importedLanguages(profile.languages) });
       await tx.entryGroup.createMany({ data: profile.groups });
@@ -263,4 +265,25 @@ export function importedLanguages(languages: DossierExport["profile"]["languages
     }
   }
   return kept;
+}
+
+/**
+ * The file's skills and groups: a 1.11.0 file names each skill's group on the
+ * skill (#280), so each name becomes a group, in the order of its first skill.
+ */
+export function importedSkillGroups({ skills, skillGroups }: Pick<DossierExport["profile"], "skills" | "skillGroups">) {
+  const byName = new Map<string, DossierExport["profile"]["skillGroups"][number]>();
+  const nextSort = Math.max(-1, ...skillGroups.map((group) => group.sort)) + 1;
+  const groupIds = new Map<string, string>();
+  for (const skill of skills.toSorted((a, b) => a.sort - b.sort)) {
+    const name = skill.group?.trim();
+    if (!name || skill.groupId !== null) continue;
+    const group = byName.get(name) ?? { id: crypto.randomUUID(), name, sort: nextSort + byName.size, trackId: null, createdAt: skill.createdAt, updatedAt: skill.createdAt };
+    byName.set(name, group);
+    groupIds.set(skill.id, group.id);
+  }
+  return {
+    skills: skills.map((skill) => ({ ...omit(skill, "group"), groupId: groupIds.get(skill.id) ?? skill.groupId })),
+    skillGroups: [...skillGroups, ...byName.values()],
+  };
 }

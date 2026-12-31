@@ -3,6 +3,7 @@ import { publicationLabel } from "@/lib/citation";
 import { languagesLine, type DocumentLabels } from "@/lib/document-labels";
 import { spokenLanguageName } from "@/lib/languages";
 import { resumeCourses, resumePublications, sameName, type ProfileData } from "@/lib/profile";
+import { withoutSkillLabels, withSkill } from "@/lib/skill-groups";
 import { bulletLines, educationUnitLabel, lineItems, projectUnitLabel, roleUnitLabel } from "@/lib/unit-text";
 
 // What the profile has and a tailored resume doesn't. Document.trimmed only
@@ -38,7 +39,9 @@ export function offResume(profile: ProfileData, units: readonly Unit[], trimmed:
 
   const lineOf = (unitId: LineUnitId, pieces: { key: string; name: string; present: string[]; text: string }[]): OffResumeItem[] => {
     if (leftOut.has(unitId)) return [];
-    const items = lineItems(units.find((unit) => unit.id === unitId)?.text ?? "");
+    const text = units.find((unit) => unit.id === unitId)?.text ?? "";
+    // The first skill of a group comes after its label ("Tools: Figma").
+    const items = lineItems(unitId === "skills" ? `${text}\n${withoutSkillLabels(text, profile.skillGroups.map((group) => group.name))}` : text);
     return pieces.flatMap(({ key, name, present, text }) =>
       items.some((item) => present.some((known) => sameName(known, item))) ? [] : [{ kind: "line" as const, key, name, unitId, text }],
     );
@@ -131,7 +134,9 @@ export function addToResume(units: Unit[], item: OffResumeItem, profile: Profile
     return item.unit.id;
   }
   const line = units.find((unit) => unit.id === item.unitId);
-  if (line) line.text = line.text.trim() ? `${line.text.trim()} · ${item.text}` : item.text;
+  const skill = item.unitId === "skills" ? profile.skills.find((entry) => `skill:${entry.id}` === item.key) : undefined;
+  if (line && skill) line.text = withSkill(line.text, skill, profile.skillGroups);
+  else if (line) line.text = line.text.trim() ? `${line.text.trim()} · ${item.text}` : item.text;
   else units.splice(placeOf(units, item.unitId, profile), 0, { id: item.unitId, label: LINE_UNITS[item.unitId], text: item.text });
   return item.unitId;
 }

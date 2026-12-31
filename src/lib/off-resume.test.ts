@@ -40,6 +40,23 @@ describe("offResume", () => {
     ]);
   });
 
+  it("doesn't take a skill group's label for the skill, finds the first skill after it, and adds one to its group's line (#280)", () => {
+    const grouped = {
+      ...profile,
+      skills: [
+        { id: "s1", name: "Docker", groupId: "g1" },
+        { id: "s2", name: "Cloud", groupId: "g1" },
+        { id: "s3", name: "Figma", groupId: null },
+      ],
+      skillGroups: [{ id: "g1", name: "Cloud", trackId: null }],
+    };
+    const units = complete().map((entry) => (entry.id === "skills" ? { ...entry, text: "Cloud: Docker\nFigma" } : entry));
+    const items = offResume(grouped, units, [], ENGLISH_LABELS);
+    expect(keys(items)).toEqual(["skill:s2"]);
+    expect(addToResume(units, items[0], grouped)).toBe("skills");
+    expect(units.find((entry) => entry.id === "skills")?.text).toBe("Cloud: Docker · Cloud\nFigma");
+  });
+
   it("lists the courses tailoring passed over", () => {
     expect(keys(offResume(profile, demoResumeUnits(), [], ENGLISH_LABELS))).toEqual([`course:${profile.courses[1].id}`]);
   });

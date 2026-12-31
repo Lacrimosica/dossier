@@ -111,12 +111,12 @@ export function ResumeDocument({
       <DocumentSection key="skills" title={labels.skills}>
         {renderUnit({
           id: "skills",
-          // The Skill categories switch: a line per category, its label first, as it was written.
+          // A line per skill group (#280) or category, its label first, as it was written.
           children: content.skillLines ? (
             <div className={styles.skillLines}>
               {content.skillLines.map((line, index) => (
                 <p key={index}>
-                  {line.label && <span className={styles.skillLabel}>{`${line.label}: `}</span>}
+                  {line.label && <strong className={styles.skillLabel}>{`${line.label}: `}</strong>}
                   {line.skills}
                 </p>
               ))}
@@ -156,6 +156,7 @@ export function ResumeDocument({
               head: <EntryHead title={entry.role} organisation={organisation} place={place} dates={entry.dates} nested={nested} {...heads} />,
               children: (
                 <>
+                  {entry.descriptor && <p className={styles.descriptor}>{entry.descriptor}</p>}
                   {entry.bullets.length > 0 && (
                     <ul className={styles.bullets}>
                       {entry.bullets.map((bullet, index) => (

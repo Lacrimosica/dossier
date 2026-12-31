@@ -119,6 +119,25 @@ describe("an application written in Claude chat (#221)", () => {
     expect(roles).toEqual([`experience:${e2.id}`, `experience:${e1.id}`, `experience:${e3.id}`]);
   });
 
+  it("prints a line per skill group from the start, and one list without groups (#280)", async () => {
+    const names = profile.skills.slice(0, 2).map((skill) => skill.name);
+    const resume = { ...written().resume, roles: [], skills: names };
+    const saved = async () => {
+      const { applicationId } = await saveWrittenApplication(written({ resume }));
+      return prisma().application.findUniqueOrThrow({ where: { id: applicationId }, include: { documents: { where: { kind: "RESUME" } } } });
+    };
+    expect(await saved()).toMatchObject({ skillCategories: false });
+
+    vi.mocked(loadProfile).mockResolvedValueOnce({
+      ...profile,
+      skillGroups: [{ id: "tools", name: "Tools", trackId: null }],
+      skills: profile.skills.map((skill) => (skill.name === names[1] ? { ...skill, groupId: "tools" } : skill)),
+    });
+    const application = await saved();
+    expect(application.skillCategories).toBe(true);
+    expect((application.documents[0].units as { id: string; text: string }[]).find((unit) => unit.id === "skills")?.text).toBe(`Tools: ${names[1]}\n${names[0]}`);
+  });
+
   it("stores Claude's headline, or the profile's when Claude gives none (.scratch/tailored-headline)", async () => {
     const headline = async (text: string) => {
       const { applicationId } = await saveWrittenApplication(written({ resume: { ...written().resume, headline: text } }));
