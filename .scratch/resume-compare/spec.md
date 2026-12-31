@@ -21,7 +21,7 @@ Swap turns the direction round.
 - Both resumes come from one profile, so parts line up by unit id. No text matching.
 - Merging is one way, and the resume taken from never changes.
 - Merging never takes off a part that only this resume has.
-- Skills sorted into categories are only taken whole: an item alone doesn't say which category it goes in.
+- A single skill goes on the line of the group the other resume has it under, or else its group in the profile. Skills that arrive in groups turn the Skill categories switch on, as over there.
 - The resume as it was is saved as a version first, so Undo and History both bring it back.
 - In strict mode, text that only the other posting backed (its company's name in the summary, say) gets a "check this" hint. Text the person had vouched for there keeps no hint.
 - No AI. Parts aren't translated; two resumes in different languages get a warning.

@@ -2,8 +2,8 @@ import { HEADLINE_UNIT, type Unit } from "@/lib/application-data";
 import { publicationLabel } from "@/lib/citation";
 import { placeOf } from "@/lib/off-resume";
 import { resumeCourses, resumePublications, sameName, type ProfileData } from "@/lib/profile";
-import { skillCategoryLines } from "@/lib/resume-content";
 import { similarBullet } from "@/lib/similar-bullet";
+import { skillCategoryLines, withSkill } from "@/lib/skill-groups";
 import { GROUP_UNIT_PREFIX, isBulletUnit, isGroupUnit, sameSkills, unitPlace, unitSkills, unitTitle } from "@/lib/unit-text";
 
 // Two applications' tailored resumes side by side, and taking parts of one
@@ -53,16 +53,25 @@ export type Take = { unitId: string; pieces?: string[] };
 const LINE_UNITS: Record<string, string> = { summary: "Summary", skills: "Skills", languages: "Languages", interests: "Interests" };
 const LIST_UNITS = new Set(["skills", "languages", "interests"]);
 
-/**
- * The items of a skills, languages or interests line, once each as written.
- * Null for skills sorted into categories: an item outside its category
- * wouldn't say where it belongs, so those are only taken whole.
- */
-function listItems(unitId: string, text: string): string[] | null {
-  if (unitId === "skills" && skillCategoryLines(text).some((line) => line.label)) return null;
-  const split = (separator: RegExp) => text.split(separator).map((item) => item.trim()).filter(Boolean);
-  const parts = split(/[·•|;\n]/);
-  return parts.length > 1 ? parts : split(/,/);
+/** The items of a skills, languages or interests part, a line per skill group ("Tools: Figma · SQL"); no label outside any. */
+function listLines(unitId: string, text: string, profile: ProfileData): { label: string; items: string[] }[] {
+  const itemsOf = (line: string) => {
+    const split = (separator: RegExp) => line.split(separator).map((item) => item.trim()).filter(Boolean);
+    const parts = split(/[·•|;\n]/);
+    return parts.length > 1 ? parts : split(/,/);
+  };
+  if (unitId !== "skills") return [{ label: "", items: itemsOf(text) }];
+  return skillCategoryLines(text, groupNames(profile)).map(({ label, skills }) => ({ label, items: itemsOf(skills) }));
+}
+
+const groupNames = (profile: ProfileData) => profile.skillGroups.map((group) => group.name);
+const listItems = (unitId: string, text: string, profile: ProfileData) => listLines(unitId, text, profile).flatMap((line) => line.items);
+
+/** The skills with one more, under the label the other resume has it under, or else its group in the profile. */
+function withSkillFrom(text: string, name: string, there: string, profile: ProfileData): string {
+  const label = listLines("skills", there, profile).find((line) => line.items.includes(name))?.label;
+  if (label) return withSkill(text, { name, groupId: "there" }, [...profile.skillGroups, { id: "there", name: label }]);
+  return withSkill(text, { name, groupId: profile.skills.find((skill) => sameName(skill.name, name))?.groupId ?? null }, profile.skillGroups);
 }
 
 const textLines = (text: string) => text.split("\n").map((line) => line.trim()).filter(Boolean);
@@ -158,7 +167,7 @@ export function compareResumes(here: readonly Unit[], there: readonly Unit[], pr
     const [left, right] = sides(a?.unit ?? null, b?.unit ?? null, profile);
     if (!a || !b) return { unitId, name, status: a ? "only-here" : "only-there", here: left, there: right, pieces: [] };
     const same = !isChanged(left!) && !isChanged(right!) && left!.title === right!.title && left!.place === right!.place && sameOrder(a.unit, b.unit, profile);
-    return { unitId, name, status: same ? "same" : "different", here: left, there: right, pieces: same ? [] : piecesOf(a.unit, b.unit) };
+    return { unitId, name, status: same ? "same" : "different", here: left, there: right, pieces: same ? [] : piecesOf(a.unit, b.unit, profile) };
   });
 }
 
@@ -175,12 +184,15 @@ function sides(a: Unit | null, b: Unit | null, profile: ProfileData): [PartSide 
 
   const linesOf = (unit: Unit, other: Unit | null, side: 0 | 1): Segment[][] => {
     if (prose) return splitLines(prose[side]);
-    const [items, others] = [listItems(unit.id, unit.text), other && listItems(unit.id, other.text)];
-    if (LIST_UNITS.has(unit.id) && items && (!other || others)) {
-      return [items.flatMap((item, index) => [
-        ...(index > 0 ? [{ text: " · ", changed: false }] : []),
-        { text: item, changed: others !== null && !has(others, item) },
-      ])];
+    if (LIST_UNITS.has(unit.id)) {
+      const others = other && listItems(unit.id, other.text, profile);
+      return listLines(unit.id, unit.text, profile).map(({ label, items }) => [
+        ...(label ? [{ text: `${label}: `, changed: false }] : []),
+        ...items.flatMap((item, index) => [
+          ...(index > 0 ? [{ text: " · ", changed: false }] : []),
+          { text: item, changed: others !== null && !has(others, item) },
+        ]),
+      ]);
     }
     const theirs = other && textLines(other.text);
     return textLines(unit.text).map((line) => [{ text: line, changed: theirs !== null && !theirs.includes(line) }]);
@@ -208,14 +220,14 @@ function splitLines(segments: Segment[]): Segment[][] {
 }
 
 /** The bullets or list items only `there` has. */
-function piecesOf(here: Unit, there: Unit): Piece[] {
+function piecesOf(here: Unit, there: Unit, profile: ProfileData): Piece[] {
   if (isBulletUnit(here.id)) {
     const mine = textLines(here.text);
     return textLines(there.text).flatMap((text) => (mine.includes(text) ? [] : [{ text, similar: similarBullet(text, mine) }]));
   }
   if (!LIST_UNITS.has(here.id)) return [];
-  const [mine, theirs] = [listItems(here.id, here.text), listItems(here.id, there.text)];
-  return mine && theirs ? theirs.flatMap((text) => (has(mine, text) ? [] : [{ text, similar: false }])) : [];
+  const mine = listItems(here.id, here.text, profile);
+  return listItems(here.id, there.text, profile).flatMap((text) => (has(mine, text) ? [] : [{ text, similar: false }]));
 }
 
 /** What of a part can be taken at all: something the other resume has and this one doesn't, or has differently. */
@@ -238,8 +250,11 @@ export function takeParts(here: Unit[], there: readonly Unit[], takes: readonly 
     if (pieces) {
       const added = part.pieces.map((piece) => piece.text).filter((text) => pieces.includes(text));
       if (added.length === 0 || at < 0) return [];
-      const separator = isBulletUnit(unitId) ? "\n" : " · ";
-      here[at].text = [here[at].text.trim(), ...added].filter(Boolean).join(separator);
+      const source = there.find((unit) => unit.id === unitId)!;
+      here[at].text =
+        unitId === "skills"
+          ? added.reduce((text, name) => withSkillFrom(text, name, source.text, profile), here[at].text)
+          : [here[at].text.trim(), ...added].filter(Boolean).join(isBulletUnit(unitId) ? "\n" : " · ");
       return [{ unitId, text: added.join("\n") }];
     }
 

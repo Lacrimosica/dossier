@@ -66,6 +66,16 @@ describe("mergeResume (.scratch/resume-compare)", () => {
     expect((await units())[1].unverified).toBeUndefined();
   });
 
+  it("prints skills that arrive in groups a line per group, as the other resume does", async () => {
+    await prisma().document.update({
+      where: { applicationId_kind: { applicationId: "app-2", kind: "RESUME" } },
+      data: { units: [{ id: "skills", label: "Skills", text: "Tools: Figma\nData: SQL" }] },
+    });
+    await prisma().application.update({ where: { id: "app-2" }, data: { skillCategories: true } });
+    await mergeResume({ id: "app-1", from: "app-2", takes: [{ unitId: "skills" }] });
+    expect(await prisma().application.findUniqueOrThrow({ where: { id: "app-1" } })).toMatchObject({ skillCategories: true });
+  });
+
   it("no longer lists a part it brought as left out", async () => {
     await prisma().document.update({
       where: { applicationId_kind: { applicationId: "app-1", kind: "RESUME" } },

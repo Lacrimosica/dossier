@@ -216,7 +216,7 @@ function Part({
   onTakePiece: (text: string) => void;
 }) {
   const name = <span data-private>{part.name}</span>;
-  // Different, with nothing marked on either side: the same words in another order.
+  // Different, with nothing marked on either side: the same words in another order or in other groups.
   const reordered =
     part.status === "different" &&
     [part.here!, part.there!].every((side) => !side.skills.some((skill) => skill.changed) && !side.lines.flat().some((segment) => segment.changed)) &&
@@ -230,7 +230,7 @@ function Part({
         ) : (
           <span className="text-sm font-medium">{name}</span>
         )}
-        <span className="text-meta text-muted">{reordered ? "The same, in another order" : STATUS[part.status]}</span>
+        <span className="text-meta text-muted">{reordered ? "The same, arranged differently" : STATUS[part.status]}</span>
         {canTake(part) && (
           <Button variant="secondary" size="sm" className="ml-auto" aria-label={`${part.status === "only-there" ? "Add" : "Use the other"}: ${part.name}`} aria-disabled={busy || undefined} onClick={onTake}>
             {part.status === "only-there" ? "Add to this resume" : "Use the other one"}

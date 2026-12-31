@@ -41,9 +41,13 @@ describe("compareResumes", () => {
     ]);
   });
 
-  it("lists items whatever their case, but takes skills in categories only whole", () => {
+  it("lists items whatever their case, and under skill groups too", () => {
     expect(part([unit("skills", "Figma · SQL")], [unit("skills", "figma · Python")], "skills")!.pieces).toEqual([{ text: "Python", similar: false }]);
-    expect(part([unit("skills", "Figma")], [unit("skills", "Design: Figma\nData: Python")], "skills")!.pieces).toEqual([]);
+    expect(part([unit("skills", "Figma")], [unit("skills", "Design: Figma\nData: Python")], "skills")).toMatchObject({
+      here: { lines: [[{ text: "Figma", changed: false }]] },
+      there: { lines: [[{ text: "Design: ", changed: false }, { text: "Figma", changed: false }], [{ text: "Data: ", changed: false }, { text: "Python", changed: true }]] },
+      pieces: [{ text: "Python", similar: false }],
+    });
   });
 
   it("compares a role's own title, place and skills with the profile's the other prints", () => {
@@ -91,6 +95,18 @@ describe("takeParts", () => {
     const there = [unit(role, "Built\nHired"), unit("skills", "Figma · SQL · Python")];
     takeParts(here, there, [{ unitId: role, pieces: ["Hired", "Not there"] }, { unitId: "skills", pieces: ["SQL"] }], profile);
     expect(here.map((entry) => entry.text)).toEqual(["Led\nHired", "Figma · SQL"]);
+  });
+
+  it("adds a skill to its group's line, or a new one", () => {
+    const skills = (mine: string, theirs: string, piece: string) => {
+      const here = [unit("skills", mine)];
+      takeParts(here, [unit("skills", theirs)], [{ unitId: "skills", pieces: [piece] }], profile);
+      return here[0].text;
+    };
+    expect(skills("Design: Figma\nData: SQL", "Data: SQL · Python", "Python")).toBe("Design: Figma\nData: SQL · Python");
+    expect(skills("Design: Figma", "Data: Python", "Python")).toBe("Design: Figma\nData: Python");
+    expect(skills("Figma", "Data: Python", "Python")).toBe("Figma · Python");
+    expect(skills("Design: Figma", "Python", "Python")).toBe("Design: Figma\nPython");
   });
 
   it("makes the two agree when everything is taken, keeping what only this one has", () => {

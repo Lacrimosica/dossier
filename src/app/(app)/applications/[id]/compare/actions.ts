@@ -14,6 +14,7 @@ import { prisma } from "@/lib/prisma";
 import { loadFactTexts, loadProfile } from "@/lib/profile-data";
 import { takeParts } from "@/lib/resume-compare";
 import { loadSettings } from "@/lib/settings-data";
+import { hasSkillLabels } from "@/lib/skill-groups";
 
 const NO_RESUME = "One of these applications no longer has a resume. Reload the page to see what's there now.";
 
@@ -75,6 +76,10 @@ export const mergeResume = action(
           if (unverified.length > 0) unit.unverified = unverified;
           else delete unit.unverified;
         }
+
+        // Skills that arrive in groups print a line per group, as they did over there.
+        const grouped = (from: typeof units) => hasSkillLabels(from.find((unit) => unit.id === "skills")?.text ?? "", profile.skillGroups.map((group) => group.name));
+        if (other.skillCategories && grouped(units) && !grouped(current)) await tx.application.update({ where: { id }, data: { skillCategories: true } });
 
         const before = await keepCurrent(tx, document.id, current, VersionCause.BEFORE_MERGE);
         const row = await tx.document.findUniqueOrThrow({ where: { id: document.id }, select: { trimmed: true } });
