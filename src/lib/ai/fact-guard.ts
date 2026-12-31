@@ -72,7 +72,7 @@ export function sourcesFor(profile: ProfileData, extracted: Extracted | null, po
     // A document in another language names them in its own words: "Inglese" (.scratch/language-codes).
     ...profile.languages.flatMap((language) => (language.code ? languageNames(language.code) : [])),
     ...profile.interests,
-    ...profile.experience.flatMap((entry) => [entry.role, entry.company, entry.location, formatDateRange(entry), entry.bullets]),
+    ...profile.experience.flatMap((entry) => [entry.role, entry.company, entry.location, entry.descriptor, formatDateRange(entry), entry.bullets]),
     ...profile.projects.flatMap((entry) => [entry.name, entry.link, formatDateRange(entry), entry.bullets]),
     ...profile.education.flatMap((entry) => [entry.degree, entry.school, entry.location, formatDateRange(entry), entry.notes]),
     // Every course backs what's said about it, including those kept off resumes: the profile says they happened.
@@ -95,7 +95,8 @@ export function sourcesFor(profile: ProfileData, extracted: Extracted | null, po
  */
 function sentenceStarts(text: string): Set<number> {
   const starts = new Set<number>([0]);
-  for (const match of text.matchAll(/(?:[.!?:;]["”’)]?\s+|\n|\s·)\s*(?:[-*•·]\s+)?(?=\S)/g)) starts.add(match.index + match[0].length);
+  // Trimmed: blank lines at the end, which models sometimes write by the thousand, would make this search slow.
+  for (const match of text.trimEnd().matchAll(/(?:[.!?:;]["”’)]?\s+|\n|\s·)\s*(?:[-*•·]\s+)?(?=\S)/g)) starts.add(match.index + match[0].length);
   return starts;
 }
 

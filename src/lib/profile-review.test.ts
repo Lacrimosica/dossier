@@ -10,6 +10,7 @@ const role = (id: string, fields: Partial<ExperienceItem> = {}): ExperienceItem 
   role: "Senior Software Engineer",
   company: "Acme",
   location: "",
+  descriptor: "",
   startYear: 2021,
   startMonth: 3,
   endYear: null,
@@ -57,7 +58,7 @@ describe("buildFixes: merges", () => {
   const duplicates = profile({
     experience: [
       role("a", { role: "Sr. Software Engineer", company: "Acme Inc.", startYear: 2021, startMonth: 6, current: false, endYear: 2023, endMonth: 1, bullets: "Led the payments team\nShipped the new checkout", skillIds: ["s1"] }),
-      role("b", { company: "ACME", location: "Berlin", startYear: 2020, startMonth: 11, bullets: "- Shipped the new  checkout\nHired four engineers", skillIds: ["s1", "s2"] }),
+      role("b", { company: "ACME", location: "Berlin", descriptor: "Fintech, 40 people", startYear: 2020, startMonth: 11, bullets: "- Shipped the new  checkout\nHired four engineers", skillIds: ["s1", "s2"] }),
     ],
   });
 
@@ -69,6 +70,7 @@ describe("buildFixes: merges", () => {
       role: "Sr. Software Engineer",
       company: "Acme Inc.",
       location: "Berlin",
+      descriptor: "Fintech, 40 people",
       // The earliest start; "current" from b wins over a's end.
       startYear: 2020,
       startMonth: 11,

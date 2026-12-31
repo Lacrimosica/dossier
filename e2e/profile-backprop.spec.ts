@@ -79,7 +79,7 @@ test("moves a fact told for one application to the profile's facts", async ({ pa
   await page.goto(`${url}?tab=posting`);
   const card = page.getByRole("region", { name: "Facts for this application" });
   await expect(card.getByRole("textbox", { name: "Fact 1", exact: true })).toHaveValue(/freelance invoicing/);
-  await card.getByRole("button", { name: "Move fact 1 to your profile" }).click();
+  await card.getByRole("button", { name: "Move to profile: fact 1" }).click();
   await expect(page.getByText("Moved to your profile's facts, for every application.")).toBeVisible();
   await expect(card.getByRole("textbox", { name: "Fact 1", exact: true })).toHaveCount(0);
 

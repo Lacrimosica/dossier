@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { useTrackSave } from "@/components/save-tracker";
 import { toast, toastResult } from "@/components/toast";
@@ -29,6 +29,7 @@ import { TONES } from "@/lib/tones";
 import { useAutosave } from "@/hooks/use-autosave";
 
 import { addDocumentLanguage, updateSettings } from "./actions";
+import { footerName, FooterVersions } from "./footer-versions";
 import { SettingsSectionIntro } from "./settings-screen";
 import { SignatureField } from "./signature-field";
 
@@ -103,14 +104,38 @@ export function DocumentsSection({
 
   // A new version starts as a copy of the one in use, since it's usually that wording with a change or two.
   const addFooter = () => {
-    const copy = { ...footer, id: crypto.randomUUID().slice(0, 8), name: `${footer.name || "Footer"} (copy)` };
+    const copy = { ...footer, id: crypto.randomUUID().slice(0, 8), name: `${footer.name || "Footer"} (copy)`.slice(0, 60) };
     change({ footers: [...settings.footers, copy], footerId: copy.id });
+    return copy.id;
   };
 
-  const deleteFooter = () => {
-    const rest = settings.footers.filter((version) => version.id !== footer.id);
-    change({ footers: rest, footerId: rest[0].id });
-    toast(`Deleted "${footer.name || "Untitled footer"}".`);
+  const renameFooter = (id: string, name: string) =>
+    change({ footers: settings.footers.map((version) => (version.id === id ? { ...version, name } : version)) });
+
+  // Undo runs seconds later, so it restores into the settings as they are by then.
+  const latest = useRef(settings);
+  useLayoutEffect(() => {
+    latest.current = settings;
+  });
+
+  const deleteFooter = (id: string) => {
+    const index = settings.footers.findIndex((version) => version.id === id);
+    const deleted = settings.footers[index];
+    const rest = settings.footers.filter((version) => version.id !== id);
+    const wasInUse = id === footer.id;
+    const next = wasInUse ? rest[Math.min(index, rest.length - 1)] : footer;
+    change({ footers: rest, footerId: next.id });
+
+    const undo = () => {
+      const { footers } = latest.current;
+      if (footers.length >= MAX_FOOTER_VERSIONS) return toast(`Keep up to ${MAX_FOOTER_VERSIONS} footers. Delete one first.`);
+      const restored = { footers: footers.toSpliced(index, 0, deleted), ...(wasInUse && { footerId: id }) };
+      setSettings((current) => ({ ...current, ...restored }));
+      void track(updateSettings(restored)).then(toastResult);
+    };
+    toast(`Deleted “${footerName(deleted)}”.${wasInUse ? ` “${footerName(next)}” is now in use.` : ""}`, {
+      action: { label: "Undo", onClick: undo },
+    });
   };
 
   const insertToken = (token: string) => {
@@ -305,35 +330,18 @@ export function DocumentsSection({
           ))}
         </Select>
         {settings.privacyConsent !== "never" && (
-          <>
-            <div className="flex flex-wrap items-end gap-2">
-              <Select
-                label="Footer in use"
-                hint="Keep a version for each kind of job ad and switch between them here."
-                className="min-w-0 flex-1"
-                value={footer.id}
-                onChange={(event) => {
-                  flushFooters();
-                  change({ footerId: event.target.value });
-                }}
-              >
-                {settings.footers.map((version) => (
-                  <option key={version.id} value={version.id}>
-                    {version.name || "Untitled footer"}
-                  </option>
-                ))}
-              </Select>
-              <Button variant="secondary" size="md" disabled={settings.footers.length >= MAX_FOOTER_VERSIONS} onClick={addFooter}>
-                Add version
-              </Button>
-              {settings.footers.length > 1 && (
-                <Button variant="danger-outline" size="md" onClick={deleteFooter}>
-                  Delete
-                </Button>
-              )}
-            </div>
-            <div className="flex flex-col gap-5 rounded-control border border-line-field px-5 py-4" onBlur={flushFooters}>
-              <Input label="Footer name" hint="Only you see it." value={footer.name} maxLength={60} onChange={(event) => editFooter({ name: event.target.value })} />
+          <div onBlur={flushFooters}>
+            <FooterVersions
+              versions={settings.footers}
+              inUse={footer.id}
+              onUse={(footerId) => {
+                flushFooters();
+                change({ footerId });
+              }}
+              onRename={renameFooter}
+              onDelete={deleteFooter}
+              onAdd={addFooter}
+            >
               <Textarea
                 label="Wording"
                 hint="If a job ad asks for a particular wording, paste it here. Line breaks are kept."
@@ -365,8 +373,8 @@ export function DocumentsSection({
                 onCheckedChange={(on) => editFooter({ signature: on })}
               />
               {footer.signature && <SignatureField signature={signature} onChange={setSignature} />}
-            </div>
-          </>
+            </FooterVersions>
+          </div>
         )}
       </Card>
     </>

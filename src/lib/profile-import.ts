@@ -24,7 +24,8 @@ export const importedProfileSchema = z.object({
   /** Absent in readings made before interests. */
   interests: z.array(z.string()).default([]),
   experience: z.array(
-    z.object({ role: z.string(), company: z.string(), location: z.string(), bullets: z.string(), skills: z.array(z.string()), ...span, unverified }),
+    // descriptor: absent in readings from before #257.
+    z.object({ role: z.string(), company: z.string(), location: z.string(), descriptor: z.string().default(""), bullets: z.string(), skills: z.array(z.string()), ...span, unverified }),
   ),
   /** Absent in readings made before projects (PRO-13). */
   projects: z

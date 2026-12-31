@@ -231,7 +231,7 @@ describe("ResumeDocument", () => {
     expect(lines()).toEqual(["Design: Figma, Sketch. Research: Interviews\nGit"]);
     rerender(<ResumeDocument theme={theme("editorial")} profile={profile} paper="A4" today={today} units={units} skillCategories />);
     expect(lines()).toEqual(["Design: Figma, Sketch", "Research: Interviews", "Git"]);
-    expect(screen.getByText("Design:", { exact: false, selector: "span" })).toBeInTheDocument();
+    expect(screen.getByText("Design:", { exact: false, selector: "strong" })).toBeInTheDocument();
   });
 
   describe("a role without a title or place (.scratch/optional-role-fields)", () => {
@@ -398,6 +398,36 @@ describe("ResumeDocument", () => {
     rerender(<ResumeDocument theme={theme("editorial")} profile={profile} paper="A4" includeReferences />);
     expect(screen.getByRole("heading", { name: "References" })).toBeInTheDocument();
     expect(screen.getByText("Former manager, Northwind Logistics")).toBeInTheDocument();
+  });
+
+  it("puts the line about a role's company under its title, as written, tailored or not (#257)", () => {
+    for (const units of [undefined, demoResumeUnits()]) {
+      const { unmount } = render(<ResumeDocument theme={theme("editorial")} profile={profile} paper="A4" units={units} today={today} />);
+      const line = screen.getByText("Freight platform for European carriers, 300 people");
+      expect(line.previousElementSibling).toHaveTextContent("Senior Product Designer, Northwind Logistics");
+      expect(line.nextElementSibling?.tagName).toBe("UL");
+      // A role without one has nothing between its title and its points.
+      const studio = screen.getByText("UX Designer").closest("[data-unit]")!;
+      expect(studio.querySelector("ul")?.previousElementSibling).toHaveTextContent("UX Designer, Studio Brik");
+      unmount();
+    }
+  });
+
+  it("prints a line per skill group, led by its name, those without a group last (#280)", () => {
+    const grouped = {
+      ...profile,
+      skillGroups: [{ id: "g1", name: "Tools", trackId: null }, { id: "g2", name: "Research", trackId: null }],
+      skills: profile.skills.map((skill) => ({ ...skill, groupId: ["Figma", "Prototyping"].includes(skill.name) ? "g1" : skill.name === "User research" ? "g2" : null })),
+    };
+    render(<ResumeDocument theme={theme("editorial")} profile={grouped} paper="A4" today={today} />);
+    const lines = [...document.querySelectorAll('[data-unit="skills"] p')];
+    expect(lines.map((line) => line.textContent)).toEqual([
+      "Tools: Prototyping · Figma",
+      "Research: User research",
+      "Interaction design · Design systems · HTML & CSS · Workshop facilitation",
+    ]);
+    expect(within(lines[0] as HTMLElement).getByText("Tools:", { selector: "strong" })).toBeInTheDocument();
+    expect(lines[2].querySelector("strong")).toBeNull();
   });
 
   it("renders a tailored resume from its units", () => {

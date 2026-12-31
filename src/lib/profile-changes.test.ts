@@ -11,6 +11,7 @@ const role = (id: string, fields: Partial<ExperienceItem> = {}): ExperienceItem 
   role: "Engineer",
   company: "Acme",
   location: "",
+  descriptor: "",
   startYear: 2021,
   startMonth: 3,
   endYear: 2024,
