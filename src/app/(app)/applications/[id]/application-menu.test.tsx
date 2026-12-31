@@ -35,6 +35,16 @@ describe("the application's menu (E9-5)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
+  it("opens Compare resumes, once there's a resume", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<ApplicationMenu id="app-1" title="Ledgerly" archived={false} />);
+    await user.click(screen.getByRole("button", { name: "More actions" }));
+    expect(screen.queryByRole("menuitem", { name: "Compare resumes…" })).not.toBeInTheDocument();
+    rerender(<ApplicationMenu id="app-1" title="Ledgerly" archived={false} canCompare />);
+    await user.click(screen.getByRole("menuitem", { name: "Compare resumes…" }));
+    expect(router.push).toHaveBeenCalledWith("/applications/app-1/compare");
+  });
+
   it("archives or unarchives", async () => {
     const user = userEvent.setup();
     const { rerender } = render(<ApplicationMenu id="app-1" title="Ledgerly · Designer" archived={false} />);

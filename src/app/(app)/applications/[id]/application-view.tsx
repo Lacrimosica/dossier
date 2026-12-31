@@ -849,7 +849,7 @@ export function ApplicationView({
                 Download PDF
               </DownloadPdfButton>
             )}
-            <ApplicationMenu id={application.id} title={application.title} archived={application.archived} />
+            <ApplicationMenu id={application.id} title={application.title} archived={application.archived} canCompare={resume !== null} />
           </>
         }
       >

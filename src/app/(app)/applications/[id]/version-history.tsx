@@ -40,6 +40,10 @@ export function versionLabel({ cause, detail }: Pick<Version, "cause" | "detail"
       return "As it was before a restore";
     case "RESTORED":
       return detail ? `Brought back the version from ${versionTime(detail)}` : "Brought back an earlier version";
+    case "BEFORE_MERGE":
+      return "As it was before a merge";
+    case "MERGED":
+      return detail ? `Took parts from the resume for “${detail}”` : "Took parts from another resume";
   }
 }
 
@@ -94,7 +98,7 @@ export function VersionHistory({
             <div className="flex flex-col gap-1">
               <Dialog.Title className="font-serif text-[22px] leading-tight">History of the {name}</Dialog.Title>
               <Dialog.Description className="text-sm text-muted">
-                A version is saved with each AI change and before each restore. Your own edits are in the current version.
+                A version is saved with each AI change, each merge and before each restore. Your own edits are in the current version.
               </Dialog.Description>
             </div>
             <Dialog.Close className="rounded-control px-2 py-1 text-sm text-muted hover:bg-hover hover:text-ink">Close</Dialog.Close>

@@ -7,7 +7,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { ChatRole, DocumentKind, LanguageLevel, VersionCause } from "@/generated/prisma/enums";
 import { action, ActionError } from "@/lib/action";
 import { isAiConfigured } from "@/lib/ai/config";
-import { editsSchema, extractedSchema, HEADLINE_UNIT, matchSchema, trimmedSchema, unitsSchema, withSkillAdded } from "@/lib/application-data";
+import { editsSchema, extractedSchema, HEADLINE_UNIT, matchSchema, stillLeftOut, trimmedSchema, unitsSchema, withSkillAdded } from "@/lib/application-data";
 import { WRITTEN_EMAIL_UNITS } from "@/lib/application-email";
 import { documentLabels } from "@/lib/document-labels";
 import { updateDocuments } from "@/lib/document-units";
@@ -15,7 +15,7 @@ import { DOCUMENT_LABELS } from "@/lib/file-name";
 import { syncInterviewToCalendar } from "@/lib/google/availability";
 import { GoogleError } from "@/lib/google/errors";
 import { isFrameUnit, withFrame, WRITTEN_FRAME_UNITS } from "@/lib/letter-frame";
-import { saveVersion } from "@/lib/document-versions";
+import { keepCurrent } from "@/lib/document-versions";
 import { refineJob, refineJobKey } from "@/lib/jobs/refine";
 import { regenerateUnitJob, unitJobKey } from "@/lib/jobs/regenerate-unit";
 import { findUnfinishedJobs, startJob } from "@/lib/jobs/runner";
@@ -777,35 +777,27 @@ export const restoreVersion = action(z.object({ id: z.string().min(1), versionId
   const { kind } = version.document;
   const units = unitsSchema.parse(version.units);
 
-  const stillLeftOut = await updateDocuments(
+  const leftOut = await updateDocuments(
     id,
     async (documents, tx) => {
       const current = documents[kind];
       if (!current) throw new ActionError(PART_GONE);
       if (JSON.stringify(current) === JSON.stringify(units)) throw new ActionError("That's the version you have now.");
-      const newest = await tx.documentVersion.findFirst({ where: { documentId: version.document.id }, orderBy: { createdAt: "desc" }, select: { units: true } });
-      if (!newest || JSON.stringify(unitsSchema.parse(newest.units)) !== JSON.stringify(current)) {
-        await saveVersion(tx, version.document.id, current, { cause: VersionCause.BEFORE_RESTORE });
-      }
+      await keepCurrent(tx, version.document.id, current, VersionCause.BEFORE_RESTORE);
       documents[kind] = units;
       // Parts left out that the restored version has again are no longer left out.
       if (kind !== DocumentKind.RESUME) return null;
       const row = await tx.document.findUniqueOrThrow({ where: { id: version.document.id }, select: { trimmed: true } });
       const trimmed = trimmedSchema.safeParse(row.trimmed);
-      if (!trimmed.success) return null;
-      return trimmed.data.filter((cut) =>
-        cut.kind === "unit"
-          ? !units.some((unit) => unit.id === cut.unit.id)
-          : !cut.lines.every((line) => units.find((unit) => unit.id === cut.unitId)?.text.includes(line)),
-      );
+      return trimmed.success ? stillLeftOut(trimmed.data, units) : null;
     },
     { version: { cause: VersionCause.RESTORED, detail: version.createdAt.toISOString() } },
   );
   // Written after the document itself: updateDocuments checks it wasn't changed meanwhile.
-  if (stillLeftOut) {
+  if (leftOut) {
     await prisma.document.update({
       where: { id: version.document.id },
-      data: { trimmed: stillLeftOut.length > 0 ? stillLeftOut : Prisma.DbNull },
+      data: { trimmed: leftOut.length > 0 ? leftOut : Prisma.DbNull },
     });
   }
   toast(`Restored the ${DOCUMENT_LABELS[kind].toLowerCase()} as it was then. The version you had is in the history too.`);

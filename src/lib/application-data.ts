@@ -201,6 +201,15 @@ export const trimmedSchema = z.array(
 );
 export type Trimmed = z.infer<typeof trimmedSchema>;
 
+/** What's still left out once a resume reads `units`: parts and bullets it has again are no longer left out. */
+export function stillLeftOut(trimmed: Trimmed, units: readonly Unit[]): Trimmed {
+  return trimmed.filter((cut) =>
+    cut.kind === "unit"
+      ? !units.some((unit) => unit.id === cut.unit.id)
+      : !cut.lines.every((line) => units.find((unit) => unit.id === cut.unitId)?.text.includes(line)),
+  );
+}
+
 /** ChatMessage.edits */
 export const editsSchema = z.array(unitEditSchema);
 export type UnitEdit = z.infer<typeof unitEditSchema>;

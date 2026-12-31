@@ -6,8 +6,8 @@ import { useRef, useState } from "react";
 import { archiveApplication, DeleteApplicationDialog, RenameApplicationDialog } from "@/components/application-lifecycle";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 
-/** The application's "⋯" menu (E9-5): Rename, Archive or Unarchive, and Delete. */
-export function ApplicationMenu({ id, title, archived }: { id: string; title: string; archived: boolean }) {
+/** The application's "⋯" menu (E9-5): Rename, Compare resumes (once it has one), Archive or Unarchive, and Delete. */
+export function ApplicationMenu({ id, title, archived, canCompare = false }: { id: string; title: string; archived: boolean; canCompare?: boolean }) {
   const router = useRouter();
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -26,6 +26,7 @@ export function ApplicationMenu({ id, title, archived }: { id: string; title: st
         </DropdownMenuTrigger>
         <DropdownMenuContent className="min-w-[180px]">
           <DropdownMenuItem onSelect={() => setRenaming(true)}>Rename…</DropdownMenuItem>
+          {canCompare && <DropdownMenuItem onSelect={() => router.push(`/applications/${id}/compare`)}>Compare resumes…</DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => void archiveApplication(id, !archived)}>{archived ? "Unarchive" : "Archive"}</DropdownMenuItem>
           <DropdownMenuItem onSelect={() => setDeleting(true)} className="text-danger data-highlighted:text-error-strong">
             Delete…
