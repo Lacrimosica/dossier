@@ -54,7 +54,7 @@ test("compares two resumes and takes one skill, then a part, then everything", a
   await expect(skills.getByRole("button", { name: "+ SQL" })).toBeVisible();
 
   // One part, on its own.
-  await page.getByRole("button", { name: "Use the other: Summary" }).click();
+  await page.getByRole("button", { name: "Use the other one: Summary" }).click();
   await expect(page.getByText("Took “Summary” from the other resume.")).toBeVisible();
   await expect.poll(async () => (await texts(here)).summary).toBe("I design calm payment tools.");
 

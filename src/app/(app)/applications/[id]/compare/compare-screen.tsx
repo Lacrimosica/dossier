@@ -232,7 +232,7 @@ function Part({
         )}
         <span className="text-meta text-muted">{reordered ? "The same, arranged differently" : STATUS[part.status]}</span>
         {canTake(part) && (
-          <Button variant="secondary" size="sm" className="ml-auto" aria-label={`${part.status === "only-there" ? "Add" : "Use the other"}: ${part.name}`} aria-disabled={busy || undefined} onClick={onTake}>
+          <Button variant="secondary" size="sm" className="ml-auto" aria-label={`${part.status === "only-there" ? "Add to this resume" : "Use the other one"}: ${part.name}`} aria-disabled={busy || undefined} onClick={onTake}>
             {part.status === "only-there" ? "Add to this resume" : "Use the other one"}
           </Button>
         )}
