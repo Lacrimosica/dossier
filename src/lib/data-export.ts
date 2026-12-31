@@ -288,6 +288,8 @@ const application = z.object({
   showLocations: z.boolean().nullable().optional(),
   /** Absent in older files, which follow Settings → "Resume footer". */
   showFooter: z.boolean().nullable().optional(),
+  /** Absent in older files, whose footers are dated the day they were sent. */
+  signatureDate: optionalDate.optional(),
   /** Absent in older files, which follow tailoring's group order. */
   profileGroupOrder: z.boolean().optional(),
   /** Absent in older files, which keep each role's skills under it. */

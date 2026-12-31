@@ -68,11 +68,12 @@ export async function loadDocuments(id: string) {
     return document && units ? { units, theme: document.theme ?? baseTheme, ...(trimmed?.length ? { trimmed } : {}) } : null;
   };
   const extracted = readJson(extractedSchema, application.extracted);
-  // Dated the day it was sent; until then, today. The letter and the resume's footer share it.
+  // Dated the day it was sent; until then, today. The resume's footer shares it unless the user picked a date for it.
   const sentDay = calendarDay(application.sentAt ?? undefined);
+  const signatureDate = application.signatureDate ?? sentDay;
   const footerWhenOn = resumeFooter(footerFor(settings, application.language, true), {
     language: application.language,
-    date: sentDay,
+    date: signatureDate,
     dateFormat: settings.dateFormat,
     city: profile.basics.city,
     name: profile.basics.name,
@@ -95,6 +96,8 @@ export async function loadDocuments(id: string) {
     footer: footerFor(settings, application.language, application.showFooter) ? footerWhenOn : null,
     /** The footer it would print with the Footer switch on, or null when the version in use has nothing to print. */
     footerWhenOn,
+    /** The date on the footer: the one picked on the Resume tab, or else the letter's. */
+    signatureDate,
     letterDate: sentDay,
   };
 }

@@ -67,6 +67,19 @@ describe("loadDocuments (E8-8)", () => {
     expect(loaded.letterDate.getUTCHours()).toBe(0);
   });
 
+  it("dates the resume's footer the day it was sent, or the day picked, and leaves the letter's date", async () => {
+    const { id } = await prisma().application.findFirstOrThrow({ where: { documents: { some: {} } } });
+    const footers = [{ id: "waiver", name: "Waiver", text: "I consent.", placeDate: true, place: "Torino", signature: false }];
+    await prisma().setting.create({ data: { key: "footers", value: JSON.stringify(footers) } });
+    await prisma().application.update({ where: { id }, data: { sentAt: new Date(2026, 8, 3, 12), language: "English" } });
+    expect((await loadDocuments(id)).footerWhenOn?.placeDate).toBe("Torino, 3 September 2026");
+
+    await prisma().application.update({ where: { id }, data: { signatureDate: new Date("2026-12-31") } });
+    const picked = await loadDocuments(id);
+    expect(picked.footerWhenOn?.placeDate).toBe("Torino, 31 December 2026");
+    expect(picked.letterDate).toEqual(new Date("2026-09-03T00:00:00Z"));
+  });
+
   it("shows the not-found page for an unknown application", async () => {
     await expect(loadDocuments("gone")).rejects.toThrow("not found");
   });

@@ -86,6 +86,14 @@ export const setShowFooter = action(z.object({ id: z.string().min(1), show: z.bo
   return null;
 });
 
+/** The Resume tab's Signature date: the day on this resume's footer; null goes back to the day it was sent, or today. */
+export const setSignatureDate = action(z.object({ id: z.string().min(1), date: z.iso.date().nullable() }), async ({ id, date }) => {
+  const { count } = await prisma.application.updateMany({ where: { id }, data: { signatureDate: date ? new Date(date) : null } });
+  if (count === 0) throw new ActionError(GONE);
+  refresh(id);
+  return null;
+});
+
 /**
  * The Resume tab's Group order switch: the experience groups in the profile's
  * order on this resume, rather than the order tailoring chose for the posting.
