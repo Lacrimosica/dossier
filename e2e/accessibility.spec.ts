@@ -50,6 +50,7 @@ const SCREENS = [
   "/?date=2026-11-01",
   "/settings?section=ai",
   "/settings?section=jobs",
+  "/settings?section=scoring",
   "/settings?section=agent",
   "/settings?section=documents",
   "/settings?section=google",
@@ -241,10 +242,11 @@ test("keyboard: a part's toolbar opens from the keyboard, and Escape comes back"
     await page.keyboard.press("Tab");
   }
   await expect(summary).toBeFocused();
-  await page.keyboard.press("Tab");
+  // The toolbar opens a frame after focus lands, sooner than anyone presses Tab again but not sooner than Playwright.
   const edit = summary.getByRole("button", { name: "Edit" });
-  await expect(edit).toBeFocused();
   await expect(edit).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(edit).toBeFocused();
   await page.keyboard.press("Enter");
   await expect(page.getByRole("textbox", { name: "Edit Summary" })).toBeFocused();
   await page.keyboard.press("Escape");

@@ -442,6 +442,14 @@ describe("tailorResume", () => {
   });
 });
 
+describe("resumeUnits' skills (#280)", () => {
+  it("keeps the model's order, a line per group where its first skill comes, those without a group last, only the profile's own skills", () => {
+    const grouped = { ...demoProfile(), skillGroups: [{ id: "g1", name: "Tools", trackId: null }], skills: demoProfile().skills.map((skill) => ({ ...skill, groupId: ["Figma", "Prototyping"].includes(skill.name) ? "g1" : null })) };
+    const units = resumeUnits(grouped, { summary: "", roles: [], projects: [], education: [], courses: [], skills: ["User research", "figma", "Prototyping", "Kubernetes", "Design systems"] });
+    expect(units.find((unit) => unit.id === "skills")?.text).toBe("Tools: Figma · Prototyping\nUser research · Design systems");
+  });
+});
+
 describe("writeCoverLetter", () => {
   const match: Match = {
     items: [{ requirement: "Experience with payments or fintech", result: "gap", skill: null, experienceIds: [], note: null }],
@@ -882,6 +890,8 @@ describe("the fact guard in the writing tasks (E6-6)", () => {
 
   describe("on the resume, the posting backs only the skills the candidate has (.scratch/resume-tailoring)", () => {
     // FigJam is the posting's name for a skill the match found; Kubernetes is a gap; Europe is only in the posting.
+    // Without the line about Northwind's "European carriers", which would back Europe itself.
+    const profile = { ...demoProfile(), experience: demoProfile().experience.map((entry) => ({ ...entry, descriptor: "" })) };
     const asked: Extracted = {
       ...extracted,
       requirements: [

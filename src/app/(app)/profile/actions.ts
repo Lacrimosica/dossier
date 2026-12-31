@@ -213,13 +213,20 @@ async function nextSkillGroupSort(db: Prisma.TransactionClient) {
   return (_max.sort ?? -1) + 1;
 }
 
+/** A skill group's name: it leads a line on resumes ("Tools: Figma · Ahrefs"), so no ":" or "·" (#280). Empty until it's typed. */
+const skillGroupName = z
+  .string()
+  .trim()
+  .max(60, "Keep a group's name under 60 characters.")
+  .refine((name) => !/[:·\n]/.test(name), "A group's name can't have “:” or “·” in it.");
+
 /** "Add a group": last of the groups, with the name typed. */
-export const createSkillGroup = action(z.object({ name: text(200) }), async ({ name }) =>
+export const createSkillGroup = action(z.object({ name: skillGroupName }), async ({ name }) =>
   skillGroupItem(await prisma.skillGroup.create({ data: { name, sort: await nextSkillGroupSort(prisma) } })),
 );
 
 /** Autosaves a group's name. */
-export const renameSkillGroup = action(z.object({ id, name: text(200) }), async ({ id, name }) => {
+export const renameSkillGroup = action(z.object({ id, name: skillGroupName }), async ({ id, name }) => {
   await prisma.skillGroup.updateMany({ where: { id }, data: { name } });
   return null;
 });
@@ -314,6 +321,7 @@ const experienceFields = z.object({
   role: text(200),
   company: text(200),
   location: text(200),
+  descriptor: text(300),
   bullets: text(10_000),
   careerBreak: z.boolean(),
   ...dateSpan,
@@ -324,6 +332,7 @@ const experienceItem = (entry: {
   role: string;
   company: string;
   location: string;
+  descriptor: string;
   bullets: string;
   startYear: number | null;
   startMonth: number | null;
@@ -337,6 +346,7 @@ const experienceItem = (entry: {
   role: entry.role,
   company: entry.company,
   location: entry.location,
+  descriptor: entry.descriptor,
   bullets: entry.bullets,
   startYear: entry.startYear,
   startMonth: entry.startMonth,

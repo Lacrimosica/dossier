@@ -48,15 +48,15 @@ import { appVersion } from "@/lib/version";
 // behind: they belong to the server or the mailbox, not the user's data.
 
 export const EXPORT_FORMAT = "dossier-export";
-/** Bump when the file's shape changes; imports refuse versions they don't know. 2 added Find jobs' postings and keys (E14-9), 3 projects (PRO-13) and the job agent (E16), 4 facts (PRO-14, APP-15), 5 publications (#218), the profile photo's theme and application options (#224) and Startups (#222), 6 courses & certificates, 7 language codes, 8 experience groups and career breaks, 9 skill groups and fields. */
-export const EXPORT_SCHEMA_VERSION = 9;
+/** Bump when the file's shape changes; imports refuse versions they don't know. 2 added Find jobs' postings and keys (E14-9), 3 projects (PRO-13) and the job agent (E16), 4 facts (PRO-14, APP-15), 5 publications (#218), the profile photo's theme and application options (#224) and Startups (#222), 6 courses & certificates, 7 language codes, 8 experience groups and career breaks, 9 skill groups and fields. The public releases counted on their own from 5: their 6 is the line about a role's company (#257) and their 7 skill groups as a name on each skill (#280), both read here too; 10 is where the two meet. */
+export const EXPORT_SCHEMA_VERSION = 10;
 /** The versions imports can read. */
-export const EXPORT_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+export const EXPORT_SCHEMA_VERSIONS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 
 /** The setting that holds the encrypted API key, which only this server can read. */
 const API_KEY_SETTING = "apiKeyEnc";
 /** The settings that hold encrypted keys, which only this server can read: never exported as they are. */
-export const SECRET_SETTINGS: readonly string[] = [API_KEY_SETTING, "jsearchKeyEnc", "adzunaKeyEnc"];
+export const SECRET_SETTINGS: readonly string[] = [API_KEY_SETTING, "jsearchKeyEnc", "adzunaKeyEnc", "typesafeKeyEnc"];
 /** The settings that belong to this install rather than its data (the usage ping's and its consent, the update check's, the Google client and the browser's time zone): never exported, and kept by an import. */
 export const INSTALL_SETTINGS: readonly string[] = [
   "usagePingId",
@@ -76,8 +76,9 @@ export const INSTALL_SETTINGS: readonly string[] = [
   "googleClientId",
   "googleClientSecretEnc",
   "browserTimeZone",
-  // An import must never open the Claude connector's addresses on this server (#221).
+  // An import must never open the MCP connector's addresses on this server (#221), or let another app sign in (#281).
   "connectorEnabledAt",
+  "connectorRedirects",
 ];
 
 const date = z.iso.datetime().transform((value) => new Date(value));
@@ -85,8 +86,8 @@ const optionalDate = date.nullable();
 const int = z.number().int();
 const text = z.string();
 
-/** `groupId` is absent in files before version 9. */
-const skill = z.object({ id: text, name: text, sort: int, groupId: text.nullable().default(null), createdAt: date });
+/** `groupId` is absent in files before version 9; `group` is a 1.11.0 file's, its group by name, which import turns into one (importedSkillGroups). */
+const skill = z.object({ id: text, name: text, sort: int, groupId: text.nullable().default(null), group: text.optional(), createdAt: date });
 /** A named set of skills, in at most one field (.scratch/skill-groups). */
 const skillGroup = z.object({ id: text, name: text, sort: int, trackId: text.nullable(), createdAt: date, updatedAt: date });
 /** What the screens call a field. */
@@ -105,6 +106,8 @@ const experience = z.object({
   role: text,
   company: text,
   location: text,
+  /** Absent in files before version 6. */
+  descriptor: text.optional(),
   ...span,
   bullets: text,
   sort: int,
@@ -399,7 +402,7 @@ const postingSearch = z.object({
 /** An export file as read back (E10-6). */
 export const exportSchema = z.object({
   format: z.literal(EXPORT_FORMAT),
-  schemaVersion: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9]),
+  schemaVersion: z.literal([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]),
   appVersion: text,
   exportedAt: date,
   profile: z.object({

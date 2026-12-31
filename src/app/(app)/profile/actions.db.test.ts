@@ -41,6 +41,7 @@ import {
   setExperienceGroup,
   removeProject,
   removePublication,
+  renameSkillGroup,
   reorderPublications,
   restorePublication,
   saveInterests,
@@ -129,6 +130,16 @@ describe("profile actions", () => {
     expect(await addSkill({ name: "   " })).toMatchObject({ ok: false, fieldErrors: { name: ["Type a skill first."] } });
   });
 
+  it("refuses a skill group's name that couldn't lead a line on resumes (#280)", async () => {
+    const group = await createSkillGroup({ name: "Tools" });
+    if (!group.ok) throw new Error(group.error);
+    expect(await renameSkillGroup({ id: group.data.id, name: "Tools: SEO" })).toMatchObject({ ok: false, fieldErrors: { name: ["A group's name can't have “:” or “·” in it."] } });
+    expect(await createSkillGroup({ name: "A · B" })).toMatchObject({ ok: false });
+    expect(await renameSkillGroup({ id: group.data.id, name: "x".repeat(61) })).toMatchObject({ ok: false, fieldErrors: { name: ["Keep a group's name under 60 characters."] } });
+    expect(await renameSkillGroup({ id: group.data.id, name: " Sales, marketing " })).toEqual({ ok: true, data: null });
+    expect(await prisma().skillGroup.findMany()).toMatchObject([{ name: "Sales, marketing" }]);
+  });
+
   it("detaches a removed skill from every role", async () => {
     const skill = await prisma().skill.create({ data: { name: "Figma" } });
     await prisma().experience.create({ data: { role: "Designer", skills: { create: { skillId: skill.id } } } });
@@ -191,7 +202,8 @@ describe("profile actions", () => {
     if (!created.ok) throw new Error(created.error);
     expect(created.data).toMatchObject({ role: "", current: false, skillIds: [] });
 
-    const entry = { ...created.data, role: "Product Designer", company: "Fieldnote", startYear: 2018, startMonth: 6, endYear: 2021, endMonth: 2 };
+    expect(created.data.descriptor).toBe("");
+    const entry = { ...created.data, role: "Product Designer", company: "Fieldnote", descriptor: "Note-taking app, 20 people", startYear: 2018, startMonth: 6, endYear: 2021, endMonth: 2 };
     await saveExperience(entry);
     await prisma().experienceSkill.createMany({ data: [{ experienceId: entry.id, skillId: figma.id }, { experienceId: entry.id, skillId: research.id }] });
 
@@ -205,7 +217,12 @@ describe("profile actions", () => {
     await prisma().skill.delete({ where: { id: research.id } });
     const restored = await restoreExperience({ ...entry, skillIds: [figma.id, research.id] });
     expect(restored).toMatchObject({ ok: true, data: { id: entry.id, role: "Product Designer", skillIds: [figma.id] } });
-    expect(await prisma().experience.findUniqueOrThrow({ where: { id: entry.id } })).toMatchObject({ company: "Fieldnote", startYear: 2018, endMonth: 2 });
+    expect(await prisma().experience.findUniqueOrThrow({ where: { id: entry.id } })).toMatchObject({
+      company: "Fieldnote",
+      descriptor: "Note-taking app, 20 people",
+      startYear: 2018,
+      endMonth: 2,
+    });
   });
 
   it("changes a school or a provider on one entry or on all that have it", async () => {
