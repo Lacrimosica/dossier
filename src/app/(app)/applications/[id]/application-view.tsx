@@ -57,6 +57,7 @@ import {
   setSkillCategories,
   setShowLocations,
   setShowFooter,
+  setSignatureDate,
   setShowPhoto,
   startRegenerating,
   startWritingEmail,
@@ -133,6 +134,10 @@ export type ApplicationViewProps = {
     showLocations: boolean;
     /** Whether the resume prints its footer: the Footer switch, or else Settings → "Resume footer". */
     showFooter: boolean;
+    /** The date on the footer, e.g. "2026-11-13". */
+    signatureDate: string;
+    /** Whether the user picked it, rather than it being the day the application was sent, or today. */
+    signatureDatePicked: boolean;
     /** The Group order switch: the profile's group order instead of tailoring's. */
     profileGroupOrder: boolean;
     companySkills: boolean;
@@ -329,6 +334,11 @@ export function ApplicationView({
     startTransition(async () => {
       showFooterChoice(show);
       toastResult(await setShowFooter({ id: application.id, show }));
+    });
+
+  const changeSignatureDate = (date: string | null) =>
+    startTransition(async () => {
+      toastResult(await setSignatureDate({ id: application.id, date }));
     });
 
   const changeGroupOrder = (follow: boolean) =>
@@ -891,6 +901,13 @@ export function ApplicationView({
                   )}
                   {/* The privacy clause and signature from Settings → "Resume footer", on or off for this resume. */}
                   {footer && <PreviewSwitch label="Footer" checked={showFooter} onCheckedChange={changeFooter} />}
+                  {showFooter && footer?.placeDate && (
+                    <SignatureDate
+                      date={application.signatureDate}
+                      picked={application.signatureDatePicked}
+                      onChange={changeSignatureDate}
+                    />
+                  )}
                   {/* Without groups, there's one heading and no order to choose. */}
                   {profile.experienceGroups.length > 0 && (
                     <PreviewSwitch label="Profile's group order" checked={profileGroupOrder} onCheckedChange={changeGroupOrder} />
@@ -1114,6 +1131,59 @@ function PreviewSwitch({ label, checked, onCheckedChange }: { label: string; che
       <label htmlFor={id} className="cursor-pointer">
         {label}
       </label>
+    </span>
+  );
+}
+
+/**
+ * The date on the resume's footer. It saves on leaving the field or pressing
+ * Enter, because a date being typed is a valid but wrong one on the way
+ * (year 0002). Reset goes back to the day it was sent, or today.
+ */
+function SignatureDate({ date, picked, onChange }: { date: string; picked: boolean; onChange: (date: string | null) => void }) {
+  const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const [value, setValue] = useState(date);
+  // A saved date or a reset shows in the same field, which keeps the focus.
+  const [shown, setShown] = useState(date);
+  if (shown !== date) {
+    setShown(date);
+    setValue(date);
+  }
+  const save = () => {
+    // Half a date reads as empty: keep the one there was.
+    if (!value) setValue(date);
+    else if (value !== date) onChange(value);
+  };
+  return (
+    <span className="flex items-center gap-2">
+      <label htmlFor={id}>Signature date</label>
+      <input
+        ref={field}
+        id={id}
+        type="date"
+        min="1900-01-01"
+        max="9999-12-31"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        onBlur={save}
+        onKeyDown={(event) => event.key === "Enter" && save()}
+        className="h-7 rounded-control border border-line-field bg-card px-2 text-ink"
+      />
+      {picked && (
+        <button
+          type="button"
+          aria-label="Reset signature date"
+          className="cursor-pointer underline"
+          onClick={() => {
+            // The button goes away with the picked date, so the focus moves to the field.
+            field.current?.focus();
+            onChange(null);
+          }}
+        >
+          Reset
+        </button>
+      )}
     </span>
   );
 }

@@ -29,6 +29,7 @@ import {
   setSkillCategories,
   setShowFooter,
   setShowPhoto,
+  setSignatureDate,
   startRegenerating,
   startWritingEmail,
   startWritingLetter,
@@ -198,6 +199,20 @@ describe("setShowFooter", () => {
 
   it("says so when the application is gone", async () => {
     expect(await setShowFooter({ id: "gone", show: true })).toEqual({ ok: false, error: "That application no longer exists." });
+  });
+});
+
+describe("setSignatureDate", () => {
+  it("saves the date picked for the footer, and goes back to the default", async () => {
+    const saved = async () => (await prisma().application.findUniqueOrThrow({ where: { id: "app-1" } })).signatureDate;
+    expect(await setSignatureDate({ id: "app-1", date: "2026-12-31" })).toEqual({ ok: true, data: null });
+    expect(await saved()).toEqual(new Date("2026-12-31T00:00:00Z"));
+    await setSignatureDate({ id: "app-1", date: null });
+    expect(await saved()).toBeNull();
+  });
+
+  it("says so when the application is gone", async () => {
+    expect(await setSignatureDate({ id: "gone", date: null })).toEqual({ ok: false, error: "That application no longer exists." });
   });
 });
 
