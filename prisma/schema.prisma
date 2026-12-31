@@ -595,6 +595,9 @@ model Application {
   /// Whether the tailored resume prints the footer (privacy clause, place,
   /// date, signature); null follows Settings → "Resume footer".
   showFooter          Boolean?
+  /// The date the footer is signed with, picked on the Resume tab; null is
+  /// the day the application was sent, or today until then.
+  signatureDate       DateTime?         @db.Date
   /// The tailored resume's experience groups in the profile's order, not the
   /// order tailoring or the editor gave its roles (.scratch/experience-groups).
   profileGroupOrder   Boolean           @default(false)

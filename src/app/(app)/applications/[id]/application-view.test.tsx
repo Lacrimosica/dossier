@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -33,6 +33,7 @@ import {
   setCompanySkills,
   setShowLocations,
   setShowPhoto,
+  setSignatureDate,
   startRegenerating,
   startWritingEmail,
   startWritingLetter,
@@ -48,6 +49,7 @@ vi.mock("./actions", () => ({
   setFollowThemeLayout: vi.fn(async () => ({ ok: true, data: null })),
   setShowPhoto: vi.fn(async () => ({ ok: true, data: null })),
   setShowLocations: vi.fn(async () => ({ ok: true, data: null })),
+  setSignatureDate: vi.fn(async () => ({ ok: true, data: null })),
   setProfileGroupOrder: vi.fn(async () => ({ ok: true, data: null })),
   setCompanySkills: vi.fn(async () => ({ ok: true, data: null })),
   saveUnit: vi.fn(async ({ text }: { text: string }) => ({ ok: true, data: { text } })),
@@ -118,6 +120,8 @@ const props: ApplicationViewProps = {
     showPhoto: null,
     showLocations: false,
     showFooter: false,
+    signatureDate: "2026-09-28",
+    signatureDatePicked: false,
     profileGroupOrder: false,
     companySkills: false,
     skillCategories: false,
@@ -227,6 +231,39 @@ describe("the document tabs (E8-2)", () => {
 
     await user.click(screen.getByRole("switch", { name: "Sidebar layout" }));
     expect(setFollowThemeLayout).toHaveBeenCalledWith({ id: "app-1", follow: true });
+  });
+
+  it("picks the footer's signature date, saved on leaving the field, and resets it", async () => {
+    const footer = { text: "I consent.", placeDate: "Torino, 28 September 2026", signature: null, name: "Jane Doe" };
+    const on = { ...props.application, showFooter: true };
+    const { rerender } = render(<ApplicationView {...props} footer={footer} application={on} />);
+    const field = screen.getByLabelText("Signature date");
+    expect(field).toHaveValue("2026-09-28");
+    expect(screen.queryByRole("button", { name: "Reset signature date" })).not.toBeInTheDocument();
+
+    // Half a date puts the old one back.
+    fireEvent.change(field, { target: { value: "" } });
+    fireEvent.blur(field);
+    expect(field).toHaveValue("2026-09-28");
+    expect(setSignatureDate).not.toHaveBeenCalled();
+
+    fireEvent.change(field, { target: { value: "2026-12-31" } });
+    expect(setSignatureDate).not.toHaveBeenCalled();
+    await act(async () => void fireEvent.blur(field));
+    expect(setSignatureDate).toHaveBeenLastCalledWith({ id: "app-1", date: "2026-12-31" });
+
+    rerender(<ApplicationView {...props} footer={footer} application={{ ...on, signatureDate: "2026-12-31", signatureDatePicked: true }} />);
+    expect(screen.getByLabelText("Signature date")).toHaveValue("2026-12-31");
+    await act(async () => void fireEvent.click(screen.getByRole("button", { name: "Reset signature date" })));
+    expect(setSignatureDate).toHaveBeenLastCalledWith({ id: "app-1", date: null });
+  });
+
+  it("has no signature date while the footer is off or prints none", () => {
+    const footer = { text: "I consent.", placeDate: null, signature: null, name: null };
+    const { rerender } = render(<ApplicationView {...props} footer={footer} application={{ ...props.application, showFooter: true }} />);
+    expect(screen.queryByLabelText("Signature date")).not.toBeInTheDocument();
+    rerender(<ApplicationView {...props} footer={{ ...footer, placeDate: "Torino, 28 September 2026" }} />);
+    expect(screen.queryByLabelText("Signature date")).not.toBeInTheDocument();
   });
 
   it("has a Photo switch while the profile has a photo, starting from its Show on resumes (#224)", async () => {

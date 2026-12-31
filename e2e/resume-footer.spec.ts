@@ -44,6 +44,17 @@ test("signs the base resume's footer with the place, the date and a drawn signat
   await expect(resume.getByRole("img", { name: "Signature" })).toBeVisible();
   await expect(resume.getByText("Jane Doe", { exact: true }).last()).toBeVisible();
 
+  // A tailored resume can be signed on another day, which stays after a reload.
+  const [application] = await sql<{ id: string }>(`SELECT "applicationId" AS id FROM "Document" WHERE kind = 'RESUME' LIMIT 1`);
+  await page.goto(`/applications/${application.id}`);
+  await page.getByLabel("Signature date").fill("2026-11-13");
+  await page.getByLabel("Signature date").press("Enter");
+  await expect(resume.getByText("Torino, 13 November 2026")).toBeVisible();
+  await page.reload();
+  await expect(resume.getByText("Torino, 13 November 2026")).toBeVisible();
+  await page.getByRole("button", { name: "Reset signature date" }).click();
+  await expect(resume.getByText("Torino, 13 November 2026")).toHaveCount(0);
+
   // Back to the first version: the consent line on its own.
   await page.goto("/settings?section=documents");
   await page.getByLabel("Footer in use").selectOption("Privacy consent");
