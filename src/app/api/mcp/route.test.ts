@@ -114,6 +114,13 @@ describe("the Claude connector at /api/mcp (#221)", () => {
     expect(text).not.toContain(demoProfile().basics.phone || "no phone");
   });
 
+  it("gives each language's English name, code and level (.scratch/language-codes)", async () => {
+    const { text } = await tool("get_profile", {});
+    const { languages } = JSON.parse(text) as { languages: unknown[] };
+    expect(languages).toHaveLength(demoProfile().languages.length);
+    expect(languages).toContainEqual({ name: "English", code: "en", level: "Fluent (C2)" });
+  });
+
   it("searches the profile's city and country by default", async () => {
     const { isError, text } = await tool("search_jobs", { keywords: "product designer" });
     expect(isError).toBe(false);
