@@ -294,6 +294,10 @@ Anything new that shows personal data on screen needs tagging:
 
 Put the tag inside a link that has a card-wide `after:` overlay, not on the link: a filter makes an element the containing block of what's absolutely positioned in it, so the overlay would shrink to the text. Dialogs and toasts aren't tagged, as they only appear when you act.
 
+## Changing pages
+
+A thin bar runs along the top of the window while the next page loads (`src/app/(app)/page-progress.tsx`). Next.js calls `onRouterTransitionStart` in `src/instrumentation-client.ts` for every change of page, so links, `router.push()` and the back button need nothing of their own. `src/lib/page-progress.ts` decides when it's over: once the new address is on screen and no `ScreenSkeleton` is. A `loading.tsx` that draws something else should include `<SkeletonSignal />`, or the bar finishes while it's still up. Changes under 100 ms show no bar. How far along a page is can't be known, so the bar slows down towards the end and fills up only when the page is there.
+
 ## Your data
 
 Settings → Your data exports everything (profile, custom themes, settings, applications with their history, documents, chat and notes, and the postings kept from Find jobs) as one JSON file, and imports such a file to restore it. An import replaces all data in one transaction, after writing a backup of the current data to `DOSSIER_DATA_DIR/backups` (default `/data`; `./data` in development, which git ignores). "Download all PDFs" zips every tailored document there too, in `downloads`, and removes the zip once it's downloaded.
