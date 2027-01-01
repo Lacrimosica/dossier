@@ -1,6 +1,6 @@
 # Languages as codes
 
-Status: ready-for-agent
+Status: done
 
 Tickets: `issues/01`–`03`, in order.
 
