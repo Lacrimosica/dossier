@@ -23,6 +23,7 @@ import { foundFromPosting, storePosting } from "@/lib/postings";
 import { prisma } from "@/lib/prisma";
 import { changeText, checkProfileChanges, describeChange, MAX_CHANGES, profileChangeSchema, type ProfileChange } from "@/lib/profile-changes";
 import { applyProfileChanges } from "@/lib/profile-changes-apply";
+import { languageLevelLabel } from "@/lib/profile";
 import { loadProfile } from "@/lib/profile-data";
 import { statusInfo } from "@/lib/status";
 import { applyStatusChange } from "@/lib/status-changes";
@@ -153,7 +154,15 @@ export function createDossierServer(origin: string): McpServer {
         "The user's profile in Dossier: headline, summary, facts about them, skills, languages, interests, experience (with experienceGroups when the roles are grouped under headings of their own), projects, education, courses & certificates and publications, with the ids save_application and update_profile use. Contact details and links are left out.",
       annotations: { readOnlyHint: true },
     },
-    async () => text({ ...JSON.parse(profileForPrompt(await loadProfile())), link: linkTo("/profile") }),
+    async () => {
+      const profile = await loadProfile();
+      return text({
+        ...JSON.parse(profileForPrompt(profile)),
+        // With the code, so a language is the same one whatever it's called (.scratch/language-codes). Null for one added as written.
+        languages: profile.languages.map(({ name, code, level }) => ({ name, code, level: languageLevelLabel(level) })),
+        link: linkTo("/profile"),
+      });
+    },
   );
 
   server.registerTool(
